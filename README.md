@@ -3,7 +3,7 @@
 ᠮᠣᠩᠭᠣᠯ ᠬᠡᠯᠡᠨ ᠦ ᠳᠠᠭᠤᠤ ᠶᠢᠨ ᠦᠭᠡ ᠶᠢᠨ ᠲᠣᠭᠯᠠᠭᠤᠷᠴᠢ<br>
 Mongolian Lyrics Player<br>
 
-用法：
+用法：<br>
 1.离线使用：解压后打开 蒙古文歌词播放器.html（推荐 Chrome / Edge）<br>
 2.在线使用：https://lsfacg.github.io/web_mongol_lyric/<br>
 3.无论使用哪种方式，数据都完全在本地解码运行，不会上传服务器<br>
