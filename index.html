@@ -1,0 +1,2504 @@
+<!DOCTYPE html>
+<html lang="mn-Mong">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>蒙古文歌词播放器</title>
+<style>
+  :root{
+    --bg:#1a1c20;
+    --bg-fs:#1a1c20;   /* 全屏底色：默认跟随普通背景底色 */
+    --mon-font-color:#ffffff;
+    --zh-font-color:#ffffff;
+    --active-color:#64ff28;
+    --zh-active-color:#64ff28;
+    /* 浅色模式配色（深色模式即用上面各变量默认值） */
+    --light-bg:#f5f6f8;       /* 普通背景 */
+    --light-bg-fs:#ffffff;    /* 全屏背景 */
+    --light-mon:#2b2e33;      /* 蒙古文文字 */
+    --light-zh:#2b2e33;       /* 中文文字 */
+    --light-for:#6b7078;      /* 外文文字 */
+    --light-act:#12a150;      /* 蒙古文高亮 */
+    --light-act-zh:#12a150;   /* 中文高亮 */
+    --light-act-for:#12a150;  /* 外文高亮 */
+    --font-size:26px;
+    --col-gap:18px;
+    --col-gap-bi:24px;   /* 竖排双语：句与句之间拉开一点（仅双语时用，单语回 18px） */
+    --mon-font:"Mongolian Baiti","Menk Qagan Tig","Menk Qagan StdEx Tig","Oyun Sonin Tig",serif;
+    --zh-font:system-ui,"Microsoft YaHei",serif;
+  }
+  *{box-sizing:border-box;}
+  html,body{height:100%;margin:0;}
+  body{
+    background:var(--bg);
+    font-family:var(--mon-font);
+    overflow:hidden;
+    color:var(--mon-font-color);
+    user-select:none;
+  }
+  /* 顶部工具栏（含内嵌播放器）：左列=按钮行+进度条行，右侧=字号/设置/全屏 */
+  #bar{
+    position:fixed;top:0;left:0;right:0;z-index:20;
+    display:flex;align-items:center;gap:10px;padding:8px 12px 8px 100px;
+    background:rgba(0,0,0,.45);backdrop-filter:blur(6px);
+    font-family:system-ui,"Microsoft YaHei",sans-serif;font-size:13px;color:#ddd;
+  }
+  #bar .barLeft{display:flex;flex-direction:column;align-items:flex-start;gap:11px;}
+  #bar .barBtns{display:flex;align-items:center;gap:8px;}
+  #bar .barRight{display:flex;align-items:center;gap:8px;}
+  #bar button,#bar label{
+    background:#2c2f36;color:#e6e6e6;border:1px solid #444;border-radius:6px;
+    padding:5px 10px;cursor:pointer;font-size:13px;white-space:nowrap;
+  }
+  #bar button:hover{background:#3a3e47;}
+  #bar .grp{display:flex;align-items:center;gap:5px;}
+  #bar input[type=color]{width:30px;height:26px;border:none;background:none;cursor:pointer;padding:0;}
+  #bar input[type=file]{display:none;}
+  #spin{width:52px;background:#2c2f36;border:1px solid #444;color:#e6e6e6;border-radius:6px;padding:5px;}
+  #bar select{background:#2c2f36;border:1px solid #444;color:#e6e6e6;border-radius:6px;padding:5px 4px;cursor:pointer;}
+  .hint{opacity:.55;font-size:12px;}
+  /* 进度条：位于“打开音频”按钮下方 */
+  #bar audio{display:none;}
+  #bar .playerRow{display:flex;align-items:center;gap:10px;}
+  /* ===== 手搓自定义播放控件 ===== */
+  #cpp{display:flex;align-items:center;gap:8px;width:420px;max-width:420px;min-width:240px;
+    background:#23262c;border:1px solid #444;border-radius:8px;padding:5px 9px;box-sizing:border-box;}
+  #cpp .cpBtn{background:#2c2f36;border:1px solid #444;color:#e6e6e6;cursor:pointer;
+    font-size:14px;line-height:1;padding:4px 6px;border-radius:5px;min-width:26px;text-align:center;
+    -webkit-appearance:none;appearance:none;-webkit-tap-highlight-color:transparent;outline:none;
+    font-variant-emoji:text;-moz-font-variant-emoji:text;
+    /* 强制文本字形，避免手机把 ⏸⏹ 渲染成彩色 emoji（橙色方块） */}
+  #cpp .cpBtn:hover{background:#3a3e47;}
+  #cpp .cpBtn:active{background:#4a4f59;}
+  #cpp .cpBtn.play{color:#e6e6e6;}   /* 播放/暂停键图标用中性白，与上一曲/下一曲一致，不用绿色 */
+  #cpp .cpBar{position:relative;flex:1 1 auto;height:6px;background:#3a3e47;border-radius:3px;cursor:pointer;min-width:60px;}
+  #cpp .cpBar .cpBuf{position:absolute;left:0;top:0;height:100%;width:0;background:#5a5f6a;border-radius:3px;pointer-events:none;}
+  #cpp .cpBar .cpFill{position:absolute;left:0;top:0;height:100%;width:0;background:#64ff28;border-radius:3px;pointer-events:none;}
+  #cpp .cpBar .cpKnob{position:absolute;top:50%;left:0;width:12px;height:12px;background:#fff;border-radius:50%;
+    transform:translate(-50%,-50%);box-shadow:0 0 3px rgba(0,0,0,.6);pointer-events:none;opacity:0;transition:opacity .12s;}
+  #cpp .cpBar:hover .cpKnob,#cpp .cpBar.drag .cpKnob{opacity:1;}
+  #cpp .cpBar:hover{height:8px;}
+  #cpp .cpTime{flex:0 0 auto;font-size:11px;color:#bbb;white-space:nowrap;font-variant-numeric:tabular-nums;letter-spacing:.2px;min-width:78px;text-align:center;}
+  #cpp .cpVol{display:flex;align-items:center;gap:3px;flex:0 0 auto;}
+  #cpp .cpVolBar{position:relative;width:56px;height:5px;background:#3a3e47;border-radius:3px;cursor:pointer;}
+  #cpp .cpVolBar .cpVolFill{position:absolute;left:0;top:0;height:100%;width:80%;background:#e6e6e6;border-radius:3px;pointer-events:none;}
+  #cpp .cpVolBar .cpVolKnob{position:absolute;top:50%;left:80%;width:10px;height:10px;background:#fff;border-radius:50%;
+    transform:translate(-50%,-50%);box-shadow:0 0 3px rgba(0,0,0,.6);pointer-events:none;opacity:0;transition:opacity .12s;}
+  #cpp .cpVolBar:hover .cpVolKnob,#cpp .cpVolBar.drag .cpVolKnob{opacity:1;}
+  #audioInfo{opacity:.6;font-size:12px;white-space:nowrap;font-variant-numeric:tabular-nums;letter-spacing:.2px;}
+  #now{opacity:.85;white-space:normal;overflow-wrap:anywhere;word-break:break-word;max-width:min(460px,52vw);line-height:1.15;cursor:default;}
+  #bar .playerRow .navBtn{padding:5px 10px;line-height:1;margin-left:2px;}
+  /* 上一曲/下一曲始终并排成组，不被换行拆散 */
+  #bar .navGroup{display:inline-flex;flex:0 0 auto;align-items:center;gap:6px;white-space:nowrap;}
+  #plBadge{background:#64ff28;color:#123;border:none;border-radius:9px;padding:1px 7px;font-size:11px;font-weight:700;margin-left:3px;vertical-align:middle;}
+
+  /* 播放列表面板（左侧滑出，避开右侧设置面板） */
+  #plPanel{
+    position:fixed;top:96px;left:12px;z-index:30;width:340px;max-height:calc(100vh - 120px);
+    display:none;flex-direction:column;
+    background:#22242a;border:1px solid #3a3e47;border-radius:10px;
+    box-shadow:0 12px 40px rgba(0,0,0,.6);
+    font-family:system-ui,"Microsoft YaHei",sans-serif;font-size:13px;color:#ddd;
+    overflow:hidden;
+  }
+  #plPanel.open{display:flex;}
+  .pl-tools{display:flex;align-items:center;gap:6px;padding:8px 10px;background:#191b1f;border-bottom:1px solid #3a3e47;flex-wrap:wrap;}
+  .pl-tools button{background:#2c2f36;color:#e6e6e6;border:1px solid #444;border-radius:6px;padding:5px 9px;cursor:pointer;font-size:12.5px;}
+  .pl-tools button:hover{background:#3a3e47;}
+  .pl-tools .shuf{margin-left:auto;display:flex;align-items:center;gap:4px;opacity:.8;font-size:12px;cursor:pointer;}
+  .pl-tools .shuf1{margin-left:-4px;}   /* 单曲循环：相对原位置往左挪一点点 */
+  .pl-list{overflow-y:auto;padding:6px;flex:1 1 auto;min-height:60px;}
+  .pl-item{display:flex;align-items:center;gap:8px;padding:7px 8px;border-radius:6px;cursor:pointer;transition:background .15s;}
+  .pl-item:hover{background:#2c2f36;}
+  .pl-item.cur{background:#1e3a24;box-shadow:inset 0 0 0 1px #2f6b3c;}
+  .pl-item .idx{width:20px;text-align:center;opacity:.5;font-size:12px;flex:0 0 auto;font-variant-numeric:tabular-nums;}
+  .pl-item.cur .idx{color:#64ff28;opacity:.9;}
+  .pl-item .meta{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:1px;}
+  .pl-item .t{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:13px;}
+  .pl-item .s{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:11px;opacity:.5;}
+  .pl-item .del{flex:0 0 auto;width:20px;height:20px;line-height:1;border:none;background:none;color:#888;cursor:pointer;font-size:15px;border-radius:4px;}
+  .pl-item .del:hover{background:#5a2e2e;color:#ffb4b4;}
+  .pl-empty{padding:18px 10px;text-align:center;opacity:.45;font-size:12px;line-height:1.6;}
+
+  /* 设置面板 */
+  #setPanel{
+    position:fixed;top:100px;right:12px;z-index:30;width:390px;
+    display:none;flex-direction:column;
+    background:#22242a;border:1px solid #3a3e47;border-radius:10px;
+    box-shadow:0 12px 40px rgba(0,0,0,.6);
+    font-family:system-ui,"Microsoft YaHei",sans-serif;font-size:13px;color:#ddd;
+    overflow:hidden;
+  }
+  #setPanel.open{display:flex;}
+  .set-hd{
+    display:flex;align-items:center;gap:8px;
+    padding:10px 12px;background:#191b1f;border-bottom:1px solid #3a3e47;font-weight:600;
+  }
+  .set-hd .hint{font-weight:400;font-size:11px;}
+  .set-bd{padding:10px 12px 14px;display:flex;flex-direction:column;gap:12px;}
+  #setPanel .row{display:flex;align-items:center;gap:7px;flex-wrap:wrap;}
+  #setPanel .lab{min-width:66px;opacity:.85;}
+  #setPanel .tip{flex:1 0 100%;font-size:11px;opacity:.45;line-height:1.5;}
+  #setPanel select,
+  #setPanel input[type=number]{
+    background:#2c2f36;border:1px solid #444;color:#e6e6e6;border-radius:6px;padding:5px 6px;
+  }
+  #setPanel input[type=number]{width:56px;}
+  #setPanel input[type=color]{width:30px;height:26px;border:none;background:none;cursor:pointer;padding:0;}
+  #setPanel button{
+    background:#2c2f36;color:#e6e6e6;border:1px solid #444;border-radius:6px;
+    padding:5px 10px;cursor:pointer;font-size:13px;
+  }
+  #setPanel button:hover{background:#3a3e47;}
+  #fsRange{flex:1 1 auto;min-width:90px;cursor:pointer;
+    -webkit-appearance:none;appearance:none;height:6px;border-radius:3px;outline:none;
+    --fsTrack:#3a3e47;
+    background:linear-gradient(to right, var(--accent) 0%, var(--accent) var(--p,50%), var(--fsTrack) var(--p,50%), var(--fsTrack) 100%);}
+  #fsRange::-webkit-slider-runnable-track{height:6px;border-radius:3px;background:transparent;border:none;}
+  #fsRange::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;width:12px;height:12px;border-radius:50%;
+    background:var(--accent);cursor:pointer;margin-top:-3px;border:none;box-shadow:none;}
+  #fsRange::-moz-range-track{height:6px;border-radius:3px;background:transparent;border:none;}
+  #fsRange::-moz-range-thumb{width:12px;height:12px;border-radius:50%;background:var(--accent);cursor:pointer;border:none;}
+  #btnReset{margin-left:auto;border-color:#7a3a3a;color:#ffb4b4;}
+  #btnReset:hover{background:#5a2e2e;}
+  .set-foot{
+    margin-top:4px;padding-top:10px;border-top:1px solid #3a3e47;
+    font-size:11px;opacity:.5;text-align:center;letter-spacing:.5px;
+  }
+
+
+  /* ===== 主题颜色（控件强调色，不影响歌词高亮） ===== */
+  #setPanel .rowTheme{display:flex;align-items:center;gap:7px;flex-wrap:nowrap;}
+  #setPanel .rowTheme .labAccent{min-width:0;}
+  #setPanel input[type=color][data-accent]{width:30px;height:26px;border:none;background:none;cursor:pointer;padding:0;flex:0 0 auto;}
+  .labAccent{margin-left:36px;}
+  /* 列表当前项：底色随主题色自动生成浅色调 */
+  .pl-item.cur{background:var(--accent-soft);box-shadow:inset 0 0 0 1px var(--accent-line);}
+  #plBadge{color:var(--accent-on);}
+  #btnPlaylist[data-cur="1"]{box-shadow:inset 0 0 0 1px var(--accent-line);}
+  /* ===== 浅色模式：顶栏 / 设置面板 / 播放列表面板 一并转浅色 ===== */
+  body[data-theme="light"] #bar{background:rgba(255,255,255,.82);color:#333;}
+  body[data-theme="light"] #bar button,
+  body[data-theme="light"] #bar label,
+  body[data-theme="light"] #bar select,
+  body[data-theme="light"] #spin{background:#eceef1;color:#2b2e33;border-color:#c7cbd1;}
+  body[data-theme="light"] #bar button:hover{background:#dfe3e8;}
+  body[data-theme="light"] #cpp{background:#f1f2f5;border-color:#c7cbd1;}
+  body[data-theme="light"] #cpp .cpBtn{background:#e6e9ed;border-color:#c7cbd1;color:#2b2e33;}
+  body[data-theme="light"] #cpp .cpBtn:hover{background:#d8dce1;}
+  body[data-theme="light"] #cpp .cpBar{background:#d0d4da;}
+  body[data-theme="light"] #cpp .cpBuf{background:#b8bcc4;}
+  body[data-theme="light"] #cpp .cpVolBar{background:#d0d4da;}
+  body[data-theme="light"] #cpp .cpVolFill{background:var(--accent);}
+  body[data-theme="light"] #cpp .cpTime{color:#555;}
+  body[data-theme="light"] #audioInfo,
+  body[data-theme="light"] #now{color:#333;}
+  /* 设置面板 & 播放列表面板共用外壳 */
+  body[data-theme="light"] #setPanel,
+  body[data-theme="light"] #plPanel{background:#ffffff;border-color:#d0d4da;}
+  body[data-theme="light"] .set-hd,
+  body[data-theme="light"] .pl-tools{background:#f2f3f5;border-bottom-color:#dcdfe4;}
+  body[data-theme="light"] .set-hd{color:#2b2e33;}
+  body[data-theme="light"] .set-hd .hint{color:#5a5f66;}
+  body[data-theme="light"] #plClose{color:#5a5f66;}
+  body[data-theme="light"] .pl-tools .shuf{opacity:1;color:#2b2e33;}
+  body[data-theme="light"] .set-bd{color:#2b2e33;}
+  body[data-theme="light"] #setPanel .lab,
+  body[data-theme="light"] #setPanel .tip{color:#5a5f66;}
+  body[data-theme="light"] #setPanel select,
+  body[data-theme="light"] #setPanel input[type=number]{background:#f1f2f5;color:#2b2e33;border-color:#c7cbd1;}
+  body[data-theme="light"] #setPanel button,
+  body[data-theme="light"] .pl-tools button{background:#eceef1;color:#2b2e33;border-color:#c7cbd1;}
+  body[data-theme="light"] #setPanel button:hover,
+  body[data-theme="light"] .pl-tools button:hover{background:#dfe3e8;}
+  body[data-theme="light"] .set-foot{border-top-color:#e2e5e9;color:#8a8f98;}
+  body[data-theme="light"] #btnReset{border-color:#e0a5a5;color:#c0392b;}
+  body[data-theme="light"] #btnReset:hover{background:#fbe9e7;}
+  /* 播放列表项 */
+  body[data-theme="light"] .pl-item:hover{background:#f0f1f4;}
+  body[data-theme="light"] .pl-item.cur{background:var(--accent-soft);box-shadow:inset 0 0 0 1px var(--accent-line);}
+  body[data-theme="light"] .pl-item.cur .idx{color:var(--accent-text);}
+  body[data-theme="light"] .pl-item .t{color:#2b2e33;}
+  body[data-theme="light"] .pl-item .del{color:#999;}
+  body[data-theme="light"] .pl-item .del:hover{background:#fbe9e7;color:#c0392b;}
+  body[data-theme="light"] .pl-empty{color:#7a7f87;}
+  /* ===== 浅色模式可读性增强：白底下原来偏淡的字统一加深 ===== */
+  /* 空状态提示 */
+  body[data-theme="light"] #empty{color:#4a4f57;}
+  body[data-theme="light"] #empty b{color:#3a3f47;}
+  /* 设置面板：说明小字、页脚、标签 */
+  body[data-theme="light"] #setPanel .tip{color:#5a5f66;opacity:1;}
+  body[data-theme="light"] #setPanel .lab{opacity:1;color:#3a3f47;}
+  body[data-theme="light"] .set-foot{color:#6b7078;}
+  /* 工具栏：时间、音频信息、歌名 */
+  body[data-theme="light"] #cpp .cpTime{color:#3a3f47;}
+  body[data-theme="light"] #audioInfo{opacity:1;color:#6b7078;}
+  body[data-theme="light"] #now{opacity:1;color:#2b2e33;}
+  body[data-theme="light"] .hint{opacity:1;color:#6b7078;}
+  /* 播放列表：序号、副标题、空列表、删除 */
+  body[data-theme="light"] .pl-item .idx{opacity:.8;color:#6b7078;}
+  body[data-theme="light"] .pl-item .s{opacity:1;color:#6b7078;}
+  body[data-theme="light"] .pl-empty{color:#7a7f87;}
+  body[data-theme="light"] .pl-item .del{color:#7a7f87;}
+  /* 外文歌词行在浅色下加深（覆盖 var） */
+  body[data-theme="light"] .line.for .zh{color:#4c5159;}
+  /* 浅色模式：外文当前行需高亮，优先级要高于上一条 .line.for .zh，否则高亮被压成灰色 */
+  body[data-theme="light"] .line.active.for .zh{color:var(--for-active-color);}
+
+
+  /* ===== 主题颜色：控件强调色覆盖（不含歌词高亮） ===== */
+  #cpp .cpBar .cpFill{background:var(--accent);}
+  #cpp .cpBar:hover{background:var(--accent);}          /* 悬停加粗部分显主题色，其余轨道保持原色 */
+  #cpp .cpBar .cpKnob{background:var(--accent);}
+  #cpp .cpVolBar .cpVolFill{background:var(--accent);}
+  #cpp .cpVolBar .cpVolKnob{background:var(--accent);}
+  body[data-theme="light"] #fsRange{--fsTrack:#d0d4da;}   /* 浅色：未填充段浅灰，和播放进度条轨道一致 */
+  #fsRange{--fsTrack:#3a3e47;}                            /* 深色：未填充段深灰，和播放进度条(#3a3e47)一致 */
+  #plBadge{background:var(--accent);}
+  .pl-item.cur .idx{color:var(--accent);opacity:1;}                 /* 深色：播放图标用主题绿，清晰可见 */
+  body[data-theme="light"] .pl-item.cur .idx{color:var(--accent);opacity:1;}  /* 浅色：也用主题绿 */
+  #guide{border-left-color:var(--accent);}
+  #btnPlaylist[data-cur="1"]{border-color:var(--accent-line);}
+  /* 播放器已内嵌进 #bar，见上方 #bar audio */
+  #bar .grow{flex:1 1 auto;}
+
+  /* 歌词视口：横向裁剪，内部 track 用 transform 平移实现居中 */
+  #stage{
+    position:absolute;inset:0;padding:0;
+    overflow:hidden;
+    direction:ltr;
+    touch-action:none;                 /* 触屏：交给脚本处理拖动/缩放，禁浏览器滚动与返回手势 */
+    -webkit-user-select:none;user-select:none;
+    -webkit-touch-callout:none;        /* 长按不弹系统菜单 */
+  }
+  /* 轨道：横向排列各“句”，句子从左往右推进（row）。
+     注意：writing-mode 只加在文字元素上，容器绝不能加，否则 flex 主轴会错乱 */
+  #track{
+    position:relative;
+    display:flex;flex-direction:row;justify-content:flex-start;align-items:flex-start;
+    height:100%;
+    padding:104px 30px 40px 60px;
+    will-change:transform;
+    transition:transform .45s cubic-bezier(.22,.61,.36,1);
+  }
+
+  /* 拖动参考线：视口正中一条虚线，颜色跟随蒙古文高亮色，仅拖动时显示 */
+  #guide{
+    position:absolute;top:0;bottom:0;left:50%;width:0;z-index:8;
+    transform:translateX(-.5px);
+    border-left:2px dashed var(--active-color);
+    opacity:0;pointer-events:none;
+    transition:opacity .15s;
+  }
+  #guide.show{opacity:.85;}
+
+  /* 一句 = 蒙文竖列 + 中文竖列，横向并排（蒙文在左、中文在右） */
+  .line{
+    display:flex;flex-direction:row;align-items:flex-start;
+    margin-inline-end:var(--col-gap);
+    transition:opacity .3s;
+    flex:0 0 auto;
+    height:100%;
+  }
+  .mon{
+    writing-mode:vertical-lr;text-orientation:var(--mon-orient,mixed);
+    font-size:var(--font-size);line-height:1.15;
+    color:var(--mon-font-color);
+    font-family:var(--mon-font);
+    letter-spacing:1px;
+    transition:color .25s;
+  }
+  /* Unicode 竖排(.mon 非 menk)：列内文字到达列高即换到下一列，长句不顶出屏幕。
+     注：当前渲染默认走 menk(横排整块旋转90°，保证字母连写)，menk 无法安全换列
+     (整行旋转后多列顺序会颠倒)，故 menk 超长句改由 remeasureMenk() 自动缩字号兜底。 */
+  .mon:not(.menk){max-height:100%;overflow-wrap:normal;}
+  /* 蒙科立：横排连写（字母自然相接、kerning 生效）后整块顺时针旋转90°
+     —— 对齐 fb2k 插件做法（DirectWrite 横排布局 + 单次 Rotation(90)），
+        彻底消除竖排逐字堆叠带来的字母间缝 */
+  .menk-cols{display:flex;flex-direction:row;align-items:flex-start;flex:0 0 auto;gap:2px;}
+  .menk-wrap{position:relative;display:inline-block;flex:0 0 auto;vertical-align:top;}
+  .mon.menk{
+    position:absolute;top:0;
+    writing-mode:horizontal-tb;text-orientation:mixed;
+    white-space:nowrap;letter-spacing:0;line-height:1;
+    transform:rotate(90deg);transform-origin:0 0;
+    font-size:var(--font-size);color:var(--mon-font-color);font-family:var(--mon-font);
+    transition:color .25s;
+  }
+  .zh{
+    writing-mode:vertical-lr;text-orientation:upright;
+    font-size:calc(var(--font-size) * .62);line-height:1.1;
+    color:var(--zh-font-color);
+    font-family:var(--zh-font);
+    margin-inline-end:6px;
+    transition:color .25s;
+  }
+  /* 高亮：当前句 */
+  .line.active .mon{color:var(--active-color);}
+  .line.active .zh{color:var(--zh-active-color);}
+  /* 外文原文行（英文/日文/韩文等）单独配色 */
+  .line.for .zh{color:var(--for-font-color);font-family:var(--zh-font);}
+  .line.active.for .zh{color:var(--for-active-color);}
+  .line.dim{opacity:1;}
+
+  /* 显示模式 */
+  /* 注意：横排(purezh=1)时外文原文与中文译文文字都在 .zh 里，不能在这里按 mode 隐藏 .zh，
+     否则「仅原文」(mode=mon)会把原文自己的 .zh 也藏掉→整屏空白。故这两条只作用于竖排。 */
+  body:not([data-purezh="1"])[data-mode="mon"] .zh{display:none;}
+  body:not([data-purezh="1"])[data-mode="zh"] .mon{display:none;}
+  /* 竖排双语：句子之间拉开一点；仅蒙古文/仅中文时都回落到 18px（两者间距一致） */
+  body[data-mode="both"] .line{margin-inline-end:var(--col-gap-bi);}
+  body[data-mode="mon"] .line{margin-inline-end:var(--col-gap);}
+  body[data-mode="zh"] .line{margin-inline-end:10px;}
+
+  /* ===== 纯中文歌词（整首无蒙文行）：中文横排、句子纵向排列、纵向滚动 =====
+     有蒙文时保持竖排翻译列不变；仅当整首 LRC 没有任何蒙文才启用 */
+  body[data-purezh="1"] #track{
+    flex-direction:column; justify-content:flex-start; align-items:center;
+    height:100%; padding:104px 40px 40px 64px; text-align:center;
+  }
+  body[data-purezh="1"] .line{
+    flex-direction:row; align-items:baseline; justify-content:center;
+    width:100%; height:auto; margin-inline-end:0; margin-block-end:18px;
+  }
+  /* 横排双语：原文行(lead)下方紧贴其翻译 → 簇内紧凑(2px)；翻译行下方用默认18px → 簇间留白大。
+     这样“原文+翻译”成簇、簇与簇明显分开，而不是翻译被推离原文、贴向下一句原文 */
+  body[data-purezh="1"] .line.lead{margin-block-end:2px;}
+  body[data-purezh="1"] .zh{
+    writing-mode:horizontal-tb; text-orientation:mixed;
+    font-size:var(--font-size); line-height:1.28; margin-inline-end:0;
+    white-space:nowrap; letter-spacing:normal; text-align:center;
+  }
+  /* 纯中文/外文横排：显示模式同样生效。
+     注意：横排时外文原文行与中文译文行的文字都放在 .zh 里，靠外层 .line 有没有 .for 区分——
+     外文原文行=.line.for，中文译文行=.line(无 .for)。故必须按 .line.for 过滤，不能按 .zh 隐藏 */
+  body[data-purezh="1"][data-mode="mon"] .line.for{display:block;}          /* 仅原文：显示外文原文行 */
+  body[data-purezh="1"][data-mode="mon"] .line:not(.for){display:none;}     /* 仅原文：隐藏中文译文行 */
+  body[data-purezh="1"][data-mode="zh"] .line.for{display:none;}            /* 仅中文：隐藏外文原文行 */
+  body[data-purezh="1"][data-mode="zh"] .line:not(.for){display:block;}     /* 仅中文：显示中文译文行 */
+  /* 仅原文时译文行被隐藏，原文行(lead)不再是“簇首”，簇内2px会让行间距只剩约4px。
+     故仅原文模式下把 lead 下方间距恢复为18px，与“仅中文”的行间距一致 */
+  body[data-purezh="1"][data-mode="mon"] .line.lead{margin-block-end:18px;}
+  /* 纯中文：居中参考线由竖线改为横线 */
+  body[data-purezh="1"] #guide{
+    top:50%; bottom:auto; left:0; right:0; width:auto; height:0;
+    border-left:0; border-top:2px dashed var(--active-color);
+    transform:translateY(-.5px);
+  }
+
+  /* 封面（左上角） */
+  #cover{
+    position:fixed;left:12px;top:4px;z-index:25;
+    width:80px;height:80px;border-radius:8px;object-fit:cover;
+    box-shadow:none;border:none;
+    display:none;background:#000;
+  }
+  body:fullscreen #cover{display:none !important;}
+
+  /* 全屏：使用独立“全屏底色”（未单独设置时等于普通背景底色）。
+     用 fixed 铺满视口的伪元素承载背景，绕开 body 被 height:100% 限制、
+     全屏后背景区域没铺满 / 与 body{background} 权重竞争导致“改了没反应”的问题 */
+  body:fullscreen{background:var(--bg-fs);}
+  body:-webkit-full-screen{background:var(--bg-fs);}
+  body:fullscreen::before,
+  body:-webkit-full-screen::before{
+    content:'';position:fixed;inset:0;z-index:-1;pointer-events:none;
+    background:var(--bg-fs);
+  }
+  body:fullscreen #bar{display:none;}
+  body:fullscreen #stage{padding-top:40px;}
+  body:fullscreen #track{padding-left:60px;padding-top:24px;}
+  /* WebView/旧内核可能只认 webkit 前缀全屏，这里补齐，避免内联大留白残留、歌词被顶到下方 */
+  body:-webkit-full-screen #bar{display:none;}
+  body:-webkit-full-screen #stage{padding-top:40px;}
+  body:-webkit-full-screen #track{padding-left:60px;padding-top:24px;}
+  /* 全屏无动作 3 秒后自动隐藏光标 */
+  body:fullscreen.hide-cursor,
+  body:fullscreen.hide-cursor *{cursor:none !important;}
+
+  #empty{
+    position:absolute;inset:0;display:flex;flex-direction:column;
+    align-items:center;justify-content:center;gap:14px;
+    font-family:system-ui,"Microsoft YaHei",sans-serif;color:#666;text-align:center;
+    writing-mode:horizontal-tb;
+  }
+  #empty b{color:#999;font-size:15px;}
+  /* 空状态里的“打开音频/打开歌词”小标签：去掉黑色色块，改成与文字融为一体的淡色胶囊 */
+  #empty code{background:rgba(128,128,128,.12);padding:2px 8px;border-radius:5px;color:inherit;border:1px solid rgba(128,128,128,.25);font-size:13px;}
+  body[data-theme="dark"] #empty code{background:rgba(255,255,255,.08);border-color:rgba(255,255,255,.18);color:#dfe3e8;}
+
+  /* ===== 导航栏位置：底部 =====
+     选“底部”时把工具栏从顶部挪到底部，歌词整体上移（减小顶部留白、加大底部留白避让）*/
+  body[data-navbar="bottom"] #bar{top:auto;bottom:0;}
+  /* 竖排歌词：顶部留白从 104px 收到 28px（歌词上移），底部留 128px 避开工具栏 */
+  body[data-navbar="bottom"] #track{padding-top:28px;padding-bottom:128px;}
+  /* 纯中文横排：同样上移 */
+  body[data-navbar="bottom"][data-purezh="1"] #track{padding-top:28px;padding-bottom:128px;}
+  /* 横排居中虚线：底部模式下整体上移半个工具栏高度，使高亮行落在“顶部~工具栏”可视区正中，
+     而非整个屏幕正中（歌词靠 exactCenterY 测量虚线位置对齐，虚线一动歌词随之一起上移）*/
+  body[data-navbar="bottom"][data-purezh="1"] #guide{top:calc(50% - (var(--bar-h,60px) / 2));}
+  /* 封面：原本浮在左上角(top:4px)跟顶部工具栏；
+     底部模式下不再浮动，改为“嵌进工具栏内”，排在暂停键/打开音频左侧（由 JS 把 #cover 移入 .barLeft 首位）*/
+  /* 封面嵌进工具栏：绝对定位挂在 barLeft 左侧、两行按钮垂直居中；
+     barLeft 让出左侧空间（padding-left），按钮行/播放器行整体右移，封面即落在“暂停键+打开音频”的左边 */
+  /* 封面嵌在工具栏“内”：absolute 挂在 bar 左侧(与顶部浮动封面同一 x=12)、垂直居中，保持 80px 原尺寸；
+     工具栏 padding-left 与顶部一样为 100px，保证顶部/底部两行按钮水平对齐（平行） */
+  body[data-navbar="bottom"] #bar{padding-left:100px;}
+  body[data-navbar="bottom"] #bar .barLeft{position:static;padding-left:0;}
+  body[data-navbar="bottom"] #cover{
+    position:absolute;left:12px;top:50%;transform:translateY(-50%);
+    width:80px;height:80px;border-radius:8px;object-fit:cover;
+    box-shadow:none;border:none;margin:0;z-index:auto;
+  }
+  /* 全屏下工具栏本就隐藏，导航栏位置无影响，保持全屏原有的紧凑留白 */
+
+  /* ===== 手机/窄屏适配：工具栏允许换行、控件缩放，保证设置/全屏等按钮不被挤出屏幕 ===== */
+  @media (max-width:820px){
+    #bar{flex-wrap:wrap;padding:6px 8px 6px 92px;gap:6px 8px;}
+    #bar .barLeft{flex:1 1 100%;gap:8px;}
+    #bar .barBtns{flex-wrap:wrap;gap:6px;}
+    #bar .barRight{order:2;margin-left:auto;}
+    /* 播放器条：手机横屏也放得下，缩窄并允许收缩 */
+    #cpp{width:100%;max-width:520px;min-width:0;flex:1 1 260px;}
+    #bar .playerRow{flex-wrap:wrap;width:100%;gap:6px;}
+    #now{max-width:min(340px,60vw);}          /* 标题放宽：更长才换行 */
+    #lrcName{max-width:90px !important;}
+    /* 按钮在触屏上更好点：略增点击区 */
+    #bar button,#bar label{padding:6px 9px;font-size:12.5px;}
+  }
+  /* 手机竖屏 / 更窄：进一步压缩，按钮可两行排布，绝不溢出 */
+  @media (max-width:560px){
+    #bar{padding-left:76px;}
+    #cover{width:60px;height:60px;top:6px;left:8px;}
+    #cpp .cpTime{min-width:64px;font-size:10px;}
+    #cpp .cpVol{display:none;}            /* 窄屏隐藏音量条，用系统音量即可，省出空间 */
+    .navBtn{padding:6px 4px;}             /* 窄屏保留上一首/下一首，仅收紧内边距 */
+    #bar .navGroup{gap:4px;}              /* 窄屏上下曲仍并排，仅收紧间距 */
+    #audioInfo{display:inline;flex:0 0 auto;font-size:10px;white-space:nowrap;opacity:.7;margin-left:4px;line-height:1.3;}   /* 跟在上下曲按钮后同一行 */
+    #bar button,#bar label{padding:6px 7px;font-size:12px;}
+    /* 横排歌词字号在窄屏略收，避免长句溢出 */
+  }
+  /* 手机横屏矮屏：工具栏更紧凑，给歌词区留高度 */
+  @media (max-height:480px) and (orientation:landscape){
+    #bar{padding-top:4px;padding-bottom:4px;}
+    #bar .barLeft{gap:6px;}
+    #cover{width:54px;height:54px;}
+  }
+</style>
+</head>
+<body data-mode="both">
+
+<div id="bar">
+  <div class="barLeft">
+    <div class="barBtns">
+      <button id="openAudio">🎵 打开音频</button>
+      <button id="openLrc">📃 打开歌词</button>
+      <button id="btnPlaylist">☰ 播放列表<span id="plBadge" style="display:none">0</span></button>
+      <span id="now">未加载音频</span>
+      <span id="lrcName" class="hint" style="max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"></span>
+    </div>
+    <div class="playerRow">
+      <audio id="audio"></audio>
+      <div id="cpp">
+        <button id="cppPlay" class="cpBtn play" title="播放/暂停">▶</button>
+        <button id="cppStop" class="cpBtn" title="停止">■</button>
+        <div id="cppBar" class="cpBar" title="拖动跳转">
+          <div id="cppBuf" class="cpBuf"></div>
+          <div id="cppFill" class="cpFill"></div>
+          <div id="cppKnob" class="cpKnob"></div>
+        </div>
+        <span id="cppTime" class="cpTime">00:00 / 00:00</span>
+        <div class="cpVol">
+          <button id="cppMute" class="cpBtn" title="静音/取消静音">🔊</button>
+          <div id="cppVolBar" class="cpVolBar" title="音量">
+            <div id="cppVolFill" class="cpVolFill"></div>
+            <div id="cppVolKnob" class="cpVolKnob"></div>
+          </div>
+        </div>
+      </div>
+      <span class="navGroup">
+        <button class="btn ghost navBtn" id="prevBtn" title="上一首">⏮</button>
+        <button class="btn ghost navBtn" id="nextBtn" title="下一首">⏭</button>
+      </span>
+      <span id="audioInfo" class="hint"></span>
+    </div>
+  </div>
+  <input type="file" id="fileAudio" accept="audio/*" multiple>
+  <input type="file" id="fileLrc" accept=".lrc,.txt" multiple>
+  <span class="grow"></span>
+  <div class="barRight">
+    <button id="btnSettings">⚙ 设置</button>
+    <button id="full">⛶ 全屏</button>
+  </div>
+</div>
+
+<!-- 播放列表面板 -->
+<div id="plPanel">
+  <div class="set-hd" style="display:flex;align-items:center;gap:8px;">
+    ☰ 播放列表 <span class="hint" id="plCount">0 首</span>
+    <button id="plClose" title="关闭" style="margin-left:auto;background:none;border:none;color:#888;cursor:pointer;font-size:16px;">✕</button>
+  </div>
+  <div class="pl-tools">
+    <button id="plAdd">＋ 添加</button>
+    <button id="plClear">清空</button>
+    <label class="shuf"><input type="checkbox" id="plShuffle"> 随机播放</label>
+    <label class="shuf shuf1" title="循环播放当前这一首"><input type="checkbox" id="plRepeatOne"> 单曲循环</label>
+  </div>
+  <div class="pl-list" id="plList"><div class="pl-empty">还没有歌曲<br>点「打开音频」或把文件拖进窗口</div></div>
+</div>
+
+<!-- 设置面板 -->
+<div id="setPanel">
+  <div class="set-hd" style="display:flex;align-items:center;gap:8px;">⚙ 设置 <span class="hint">改动即时生效并自动保存</span>
+    <button id="setClose" title="关闭" style="margin-left:auto;background:none;border:none;color:#888;cursor:pointer;font-size:16px;">✕</button>
+  </div>
+  <div class="set-bd">
+    <div class="row rowTheme">
+      <div class="lab">主题模式</div>
+      <select id="themeSel">
+        <option value="system">系统默认</option>
+        <option value="light">浅色模式</option>
+        <option value="dark">深色模式</option>
+      </select>
+      <div class="lab labAccent">主题颜色</div>
+      <input type="color" id="cAccent" value="#64ff28" data-accent="1" title="主题颜色：进度条、音量条、滑块、列表高亮等界面元素（不影响歌词）">
+    </div>
+    <div class="row">
+      <div class="lab">导航栏</div>
+      <select id="navSel">
+        <option value="top">顶部</option>
+        <option value="bottom">底部</option>
+      </select>
+    </div>
+    <div class="row">
+      <div class="lab">显示模式</div>
+      <select id="modeSel">
+        <option id="optBoth" value="both">双语</option>
+        <option id="optMon" value="mon">仅蒙古文</option>
+        <option id="optZh" value="zh">仅中文</option>
+      </select>
+      
+    </div>
+    <div class="row">
+      <div class="lab">蒙古文字体</div>
+      <select id="monFont">
+        <option value='system-ui,"Mongolian Baiti","Menk Qagan Tig",serif'>系统默认</option>
+        <option value='"Mongolian Baiti",serif'>Mongolian Baiti</option>
+        <option value='"Menk Qagan Tig",serif'>Menk Qagan</option>
+        <option value='"Menk Hawang Tig",serif'>Menk Hawang</option>
+        <option value='"Menk Amglang Tig",serif'>Menk Amglang</option>
+        <option value='"Menk Qimed Tig",serif'>Menk Qimed</option>
+        <option value='"Menk Qagan StdEx Tig",serif'>Menk Qagan StdEx</option>
+        <option value='"Oyun Sonin Tig",serif'>Oyun Sonin</option>
+      </select>
+      
+    </div>
+    <div class="row">
+      <div class="lab">中文字体</div>
+      <select id="zhFont">
+        <option value='system-ui,"Microsoft YaHei",sans-serif'>系统默认</option>
+        <option value='"Microsoft YaHei",sans-serif'>微软雅黑</option>
+        <option value='"SimSun",serif'>宋体</option>
+        <option value='"SimHei",sans-serif'>黑体</option>
+        <option value='"KaiTi",serif'>楷体</option>
+        <option value='"FangSong",serif'>仿宋</option>
+      </select>
+      
+    </div>
+    <div class="row">
+      <div class="lab">字号</div>
+      <button id="fsMinus">−</button>
+      <input type="number" id="spin" value="26" min="12" max="72">
+      <button id="fsPlus">＋</button>
+      <input type="range" id="fsRange" min="12" max="72" value="26">
+      <div class="tip">也可用 Ctrl + 鼠标滚轮 / 触控板缩放，触屏双指捏合放大缩小</div>
+    </div>
+    <div class="row">
+      <span id="blkMonCol" style="display:contents;"><div class="lab">蒙古文颜色</div><input type="color" id="cMon" value="#ffffff"></span>
+      <span id="blkForCol" style="display:none;"><div class="lab">外文颜色</div><input type="color" id="cFor" value="#dcdcdc"></span>
+      <div class="lab" style="margin-left:14px;">中文颜色</div><input type="color" id="cZh" value="#ffffff">
+    </div>
+    <div class="row">
+      <span id="blkMonAct" style="display:contents;"><div class="lab">蒙古文高亮</div><input type="color" id="cAct" value="#64ff28"></span>
+      <span id="blkForAct" style="display:none;"><div class="lab">外文高亮</div><input type="color" id="cActFor" value="#64ff28"></span>
+      <div class="lab" style="margin-left:14px;">中文高亮</div><input type="color" id="cActZh" value="#64ff28">
+    </div>
+    <div class="row">
+      <div class="lab">背景底色</div><input type="color" id="cBg" value="#1a1c20">
+      <div class="lab" style="margin-left:14px;">全屏底色</div><input type="color" id="cBgFs" value="#1a1c20">
+      <button id="btnReset">↺ 重置设置</button>
+      
+    </div>
+    <div class="set-foot">网页应用作者：五彩传说-LSF爱唱歌</div>
+  </div>
+</div>
+
+<img id="cover" alt="封面">
+
+<div id="stage"><div id="guide"></div><div id="track"></div></div>
+
+<div id="empty">
+  <div style="font-size:20px;font-weight:600;letter-spacing:1px">蒙古文歌词播放器·网页版</div>
+  <div>点左上 <code>🎵 打开音频</code> + <code>📃 打开歌词</code>，或把 .lrc / 音频文件直接<b>拖进窗口</b></div>
+  <div class="hint" style="margin-top:8px">歌词格式：[时间轴]蒙古文　换行　[时间轴]中文翻译</div>
+  <div id="msg" class="hint" style="margin-top:10px;color:#ff8a8a;"></div>
+</div>
+
+<script>
+/* ============ 元素 ============ */
+const stage   = document.getElementById('stage');
+const track   = document.getElementById('track');
+const guide   = document.getElementById('guide');
+const audio   = document.getElementById('audio');
+const nowEl   = document.getElementById('now');
+const emptyEl = document.getElementById('empty');
+const root    = document.documentElement;
+
+let lyrics = [];      // [{time, mon, zh}]
+let modeForMongol = 'both';  // 蒙古文歌专用显示模式：切到蒙古文歌时套用，避免被横排纯中文歌残留的“仅中文”带成超紧间距
+let activeIdx = -1;
+let baseTx = 0;        // 当前居中基准位移（由 highlight 设定）
+/* 横排居中由 highlight() 内的 exactCenterY() 每次换句现场实测闭环收敛，无需缓存偏移 */
+let isDragging = false;
+let lastHiTs = 0;     // 上次换句时间戳（用于判断换句动画是否已跑完，再决定是否静默校准）
+
+/* 判断是否含真正的传统蒙古文字形：
+   - U+1800–18AF：Unicode 标准传统蒙古文（字母/标点/各类变体选择符）
+   - U+E000–F8FF：私用区 PUA（蒙科立 Menksoft 编码的蒙文就落在这里，
+     不是 Unicode 蒙文；若不识别会被误判成“纯中文”而错误横排）
+   中文歌词不会用到 PUA，故一并纳入蒙文判定是安全的。 */
+function hasMongolChar(s){ return s && /[\u1800-\u18AF\uE234-\uE34F]/.test(s); }
+
+/* ============ LRC 解析（双语：相邻时间轴自动配对 蒙文+中文） ============ */
+function parseLRC(text){
+  // 去掉 UTF-8 BOM（可能有多个叠加），避免首行时间轴/文字读岔
+  while(text.charCodeAt(0) === 0xFEFF) text = text.slice(1);
+  const re = /\[(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?\]/g;
+  const rows = [];
+  // ① 统一所有“换行”为 \n：\r\n / \n / 单独\r / Unicode 行分隔符 U+2028 / 段落分隔符 U+2029 / NEL U+0085
+  //    （后几种 Mac/网页/排版工具常见，看着像换行但 split(/\n/) 切不开，会让整首糊成一行）
+  text = text.replace(/\r\n|\r|\u2028|\u2029|\u0085/g, '\n');
+  // ② 单行压缩式 lrc：整首没有换行，形如 …文字[00:10.02]蒙文[00:18.82]蒙文…
+  //    这种文件 foobar 能显示（它在每个时间轴前断行），我们则全挤一行。
+  //    做法：只要某个“[时间轴]”前面紧挨着非空白字符，就在它前面补一个换行，强制断开。
+  //    正常「一行一句」的文件不受影响（那里的 [ 前面是换行/行首，属空白，不触发）。
+  text = text.replace(/(\S)(\[\d{1,2}:\d{2}[^\]]*\])/g, '$1\n$2');
+  const lines = text.split('\n');
+  for(const raw of lines){
+    let line = raw.trim();
+    if(!line) continue;
+    // 去掉逐字卡拉OK内联时间轴 <00:12.34>，避免残留进正文
+    line = line.replace(/<\d{1,2}:\d{2}(?:[.:]\d{1,3})?>/g,'').trim();
+    if(!line) continue;
+    const stamps = [];
+    let m;
+    re.lastIndex = 0;
+    while((m = re.exec(line)) !== null){
+      const mm = +m[1], ss = +m[2];
+      let msPart = m[3] || '0';
+      if(msPart.length === 1) msPart += '00';
+      else if(msPart.length === 2) msPart += '0';
+      const ms = +msPart;
+      stamps.push(mm*60000 + ss*1000 + ms);
+    }
+    if(!stamps.length) continue;
+    // 去掉所有时间轴，得到文本
+    const content = line.replace(/\[[^\]]*\]/g,'').trim();
+    if(!content) continue;
+    // 一行挂多个时间轴（副歌复用）→ 每个时间都生成一行，避免句子丢失/错位
+    for(const t of stamps){ rows.push({time:t, text:content}); }
+  }
+  // 按时间排序后，把相邻同时间的两行配成 蒙文+中文
+  rows.sort((a,b)=>a.time-b.time);
+  // 整首是否含真正的蒙古文字形（传统蒙古文 Unicode 区 U+1800–18AF）。
+  // 纯中文歌词没有任何蒙文字形 → 不走双语配对，每句独立成中文行（横排）。
+  const fileHasMon = rows.some(r=>hasMongolChar(r.text));
+  const out = [];
+  for(let i=0;i<rows.length;i++){
+    const cur = rows[i];
+    const nxt = rows[i+1];
+    if(fileHasMon && nxt && Math.abs(nxt.time - cur.time) < 30
+       && hasMongolChar(cur.text) !== hasMongolChar(nxt.text)){
+      // 双语：一行为蒙文、一行为中文，按内容判定哪侧是蒙文（不假设先后）
+      if(hasMongolChar(cur.text)) out.push({time:cur.time, mon:cur.text, zh:nxt.text});
+      else out.push({time:cur.time, mon:nxt.text, zh:cur.text});
+      i++;
+    }else{
+      // 纯中文 / 纯蒙文 / 无法配对：按内容各自归位，中文绝不进 mon
+      if(hasMongolChar(cur.text)) out.push({time:cur.time, mon:cur.text, zh:''});
+      else out.push({time:cur.time, mon:'', zh:cur.text});
+    }
+  }
+  return out;
+}
+
+/* ============ 渲染歌词 ============ */
+function render(){
+  track.innerHTML = '';
+  if(!lyrics.length){ emptyEl.style.display='flex'; return; }
+  emptyEl.style.display='none';
+  // 整首是否含蒙文：无任何蒙文行 → 纯中文模式（中文横排、纵向滚动）
+  const hasMon = lyrics.some(l=>l.mon);
+  document.body.dataset.purezh = hasMon ? '0' : '1';
+  syncSettingsPanel();
+  // 应用本排版类型各自记忆的字号（横排/竖排独立），切换歌类时字号不突跳
+  applyFontSize(hasMon ? fsVert : fsHoriz);
+  // 蒙古文歌：套用“蒙古文歌专用”显示模式，避免被横排纯中文歌残留的“仅中文”(10px 超紧)带偏。
+  // 横排纯中文歌(purezh=1)不在此改动 data-mode，保持用户当下选择（横排下模式本就无视觉效果）。
+  if(hasMon && body.dataset.mode!==modeForMongol){
+    body.dataset.mode = modeForMongol;
+    const sel=document.getElementById('modeSel'); if(sel) sel.value=modeForMongol;
+  }
+  // 横排纯中文歌(无外文原文行)切「仅原文」时没有原文可显示，自动回退到「双语」，避免整屏空白
+  applyModeFallback();
+  try{ syncTrackPad(); }catch(_){}
+  const frag = document.createDocumentFragment();
+  lyrics.forEach((l,i)=>{
+    const col = document.createElement('div');
+    col.className = 'line';
+    col.dataset.idx = i;
+    // 当前行是外文原文(英/日/韩…)、下一行是中文译文 → 本行是「簇首」(lead)，
+    // 压小其下方间距，让原文紧贴自己的翻译(簇内紧凑)；翻译行下方走默认大间距(簇间留白)。
+    // 用语言相邻判定，不要求时间戳完全相等（外语歌词原文/翻译时间戳常差几毫秒）
+    if(i<lyrics.length-1 && lineLang(i)==='foreign' && lineLang(i+1)==='zh') col.classList.add('lead');
+    // 外文原文行单独标记，便于单独配色
+    if(lineLang(i)==='foreign') col.classList.add('for');
+    let monHost;
+    if(l.mon){
+      // 蒙文：外层 .menk-cols 容纳一个或多个竖列(.menk-wrap)；每列内层 .mon.menk
+      // 横排连写后整块顺时针旋转90°（对齐 fb2k 插件做法）。超长句由 remeasureMenk()
+      // 自动拆成多列续排（真正换列），不再只靠缩字号。
+      const cols = document.createElement('span');
+      cols.className = 'menk-cols';
+      cols.dataset.full = l.mon;      // 保存完整原文，供换列时按列高切分
+      const wrap = document.createElement('span');
+      wrap.className = 'menk-wrap';
+      const mon = document.createElement('div');
+      mon.className = 'mon menk';
+      mon.textContent = l.mon;
+      wrap.appendChild(mon);
+      cols.appendChild(wrap);
+      monHost = cols;
+    } else {
+      const mon = document.createElement('div');
+      mon.className = 'mon';
+      mon.textContent = '';
+      monHost = mon;
+    }
+    const zh = document.createElement('div');
+    zh.className = 'zh';
+    zh.textContent = l.zh || '';
+    col.appendChild(monHost);
+    if(l.zh) col.appendChild(zh);
+    frag.appendChild(col);
+  });
+  track.appendChild(frag);
+  if(hasMon) remeasureMenk();
+  highlight(-1, true);
+  scheduleRecentre();   // 布局稳定后按当前进度重算居中（覆盖所有载歌词路径）
+}
+/* 蒙科立模式：测量每句横排连写后的实际宽/高，回写 wrap 占位尺寸，
+   使「旋转后的竖列」在横向轨道里占据正确宽度（=一行字高）与高度（=文本长度）。
+   字体异步加载完成、字号变化后都需重新测量 */
+/* 按工具栏(#bar)实际高度动态设置 track 顶部留白。
+   手机竖屏时工具栏会换成多行(约176px)，而 CSS 里 #track 固定 padding-top:104px，
+   导致竖排蒙古文列的顶部被工具栏/设置全屏按钮盖住。这里实测工具栏高度补足留白；
+   全屏时工具栏隐藏，清掉内联值交回 CSS 的 :fullscreen 规则(60px)。 */
+function syncTrackPad(){
+  if(!track) return;
+  const fs = !!(document.fullscreenElement || document.webkitFullscreenElement);
+  if(fs){ track.style.paddingTop='24px'; track.style.paddingBottom=''; document.body.style.setProperty('--bar-h','0px'); return; }   /* 全屏隐藏工具栏：留白压到最小，避免上方大片空白把长歌词列顶出屏幕底部 */
+  const barH = (document.getElementById('bar')||{}).offsetHeight || 0;
+  const purezh = document.body.getAttribute('data-purezh')==='1';
+  const bottom = document.body.getAttribute('data-navbar')==='bottom';
+  // 记录工具栏高度，供 CSS（底部模式下居中虚线上移）计算
+  document.body.style.setProperty('--bar-h', barH + 'px');
+  if(bottom){
+    // 导航栏在底部：工具栏不占顶部，歌词整体上移
+    //   竖排：顶部留白收到最小（整列从靠近顶部开始）
+    //   横排：垂直位置由 #guide 决定（CSS 里已把虚线上移 barH/2），这里 padding 只管不裁切
+    track.style.paddingTop = '28px';
+    track.style.paddingBottom = Math.max(96, barH + 40) + 'px';
+  } else {
+    // 导航栏在顶部：工具栏高度 + 余量，保证整列从工具栏下方开始
+    track.style.paddingTop = (purezh ? Math.max(40, barH + 12) : Math.max(104, barH + 16)) + 'px';
+    track.style.paddingBottom = '';
+  }
+}
+function remeasureMenk(){
+  // 基础字号(用户设定值)。menk 采用“横排连写→整块旋转90°”渲染，天然是单列；
+  // 超长句在保持字母连写的前提下，按列高自动切分成多列续排(真正换列，对齐 fb2k 竖排)。
+  const baseFs = parseFloat((getComputedStyle(document.documentElement).getPropertyValue('--font-size')||'').replace('px',''))
+              || parseFloat(getComputedStyle(document.body).fontSize) || 24;
+  const tp = parseFloat(getComputedStyle(track).paddingTop)||104;
+  const bp = parseFloat(getComputedStyle(track).paddingBottom)||40;
+  const availH = Math.max(60, track.clientHeight - tp - bp - 6);  // 单列可用高度
+  // 离屏测宽元素：量某段横排文字在 baseFs 下的像素长度
+  let meas = document.getElementById('_menkMeas');
+  if(!meas){
+    meas = document.createElement('div');
+    meas.id = '_menkMeas';
+    meas.style.cssText = 'position:absolute;left:-99999px;top:-99999px;white-space:nowrap;visibility:hidden;letter-spacing:0;line-height:1;';
+    document.body.appendChild(meas);
+  }
+  meas.style.fontSize = baseFs + 'px';
+  meas.style.fontFamily = getComputedStyle(document.body).getPropertyValue('--mon-font') || '';
+  const segWidth = s => { meas.textContent = s; return meas.scrollWidth || meas.getBoundingClientRect().width || 1; };
+
+  track.querySelectorAll('.menk-cols').forEach(host=>{
+    const full = host.dataset.full || '';
+    host.innerHTML = '';                 // 清空旧列，重建
+    if(!full) return;
+    let rest = full, guard = 0;
+    while(rest.length && guard++ < 40){
+      // 建一列
+      const wrap = document.createElement('span'); wrap.className = 'menk-wrap';
+      const m = document.createElement('div'); m.className = 'mon menk';
+      m.style.fontSize = baseFs + 'px';
+      wrap.appendChild(m); host.appendChild(wrap);
+      // 二分：找出当前列能放下(长度≤availH)的最长前缀字符数
+      const totalW = segWidth(rest);
+      let take = rest.length;
+      if(totalW > availH){
+        let lo = 1, hi = rest.length, best = 1;
+        while(lo <= hi){
+          const mid = (lo + hi) >> 1;
+          if(segWidth(rest.slice(0, mid)) <= availH){ best = mid; lo = mid + 1; }
+          else hi = mid - 1;
+        }
+        take = best;
+      }
+      // 极端：单个字符都超列高(字太大) → 缩字号兜底，保证至少放下1字
+      let fs = baseFs;
+      if(segWidth(rest.slice(0, take)) > availH){
+        const oneW = segWidth(rest.slice(0, 1));
+        fs = Math.max(8, Math.floor(baseFs * Math.min(1, availH / oneW)));
+        m.style.fontSize = fs + 'px'; meas.style.fontSize = fs + 'px';
+      }
+      m.textContent = rest.slice(0, take);
+      const h = m.offsetHeight || Math.ceil(m.getBoundingClientRect().height) || 1;
+      const wpx = m.scrollWidth || Math.ceil(m.getBoundingClientRect().width) || 1;
+      wrap.style.width = h + 'px';
+      wrap.style.height = wpx + 'px';
+      m.style.left = h + 'px';           // 绕左上原点旋转后平移回正向区域
+      rest = rest.slice(take);
+      meas.style.fontSize = baseFs + 'px';
+    }
+  });
+}
+/* 强制按当前进度重算居中。切歌/字体就绪/封面出来后，布局尺寸会变（尤其横排切歌时
+   首行 offsetTop 在字体、封面未稳定前会算错，导致歌词要等下一句高亮才慢慢挪到中间），
+   故用 force 重新居中一次，不必等 timeupdate 换句。 */
+function forceRecentre(){
+  if(!lyrics.length) return;
+  let idx = -1;
+  try{ const t=(audio.currentTime||0)*1000;
+    for(let i=0;i<lyrics.length;i++){ if(lyrics[i].time<=t) idx=i; else break; }
+  }catch(_){}
+  if(idx<0) idx=0;
+  highlight(idx, true);   // highlight 内部已用 exactCenterY 精确居中，无需再单独测一次
+}
+// 横排：现场精确测出“让 [first,last] 高亮组中心落在虚线上”所需的 translateY。
+// 做法：瞬时把轨道摆到公式位置 → 量出组中心与虚线的像素差 diff → 目标 = 公式位置 - diff。
+// 全程关过渡、同步执行（中间不让浏览器绘制），测完还原，故无闪烁；返回精确目标位移。
+// 每句换句都调用，保证“虚线压到哪句=哪句高亮”，且不受全屏 padding/字体异步等叠加偏移影响。
+function exactCenterY(formulaBase, first, last){
+  const prevTrans = track.style.transition;
+  const prevTransform = track.style.transform;
+  track.style.transition = 'none';
+  track.style.transform = 'translateY(' + formulaBase + 'px)';
+  track.offsetHeight;                       // 强制回流，让上面的位移生效后再量
+  // ★第一：first/last 与虚线必须统一用「视口坐标」(getBoundingClientRect)。
+  //   offsetTop 是相对 track 的，而 guide 的 top 是相对 stage 的，两套坐标混算会固定偏一截。
+  // ★第二：测量-补偿是闭环，迭代 2~3 次即可收敛到亚像素（消掉 margin 折叠等微小扰动）。
+  let base = formulaBase;
+  for(let k=0;k<3;k++){
+    const fr = first.getBoundingClientRect();
+    const la = last.getBoundingClientRect();
+    const gy = guide.getBoundingClientRect();
+    const groupCenterY = (fr.top + la.bottom)/2;
+    const guideY = gy.top + gy.height/2;
+    const diff = groupCenterY - guideY;
+    if(Math.abs(diff) < 0.5) break;
+    base -= diff;
+    track.style.transform = 'translateY(' + base + 'px)';
+    track.offsetHeight;
+  }
+  track.style.transform = prevTransform;    // 还原，交回调用方决定是否带过渡动画
+  track.offsetHeight;
+  track.style.transition = prevTrans;
+  return base;
+}
+// 横排：动画跑完后的“静默校准”。换句动画(.45s)结束后，实测 .active 组中心与虚线的残余偏差，
+// 若 >1px 则关过渡瞬时微调掉。这样对“组大小/行高/成组配对/全屏 padding/长句换行”等一切叠加偏移
+// 都鲁棒——因为直接以屏幕上真实的高亮组为准来对齐，不再依赖公式或一次性测量。不影响换句动画。
+function calibrateActive(){
+  if(isDragging) return;
+  if(document.body.dataset.purezh!=='1') return;
+  if(Date.now() - lastHiTs < 550) return;      // 换句动画(.45s)未跑完不校准，避免打断动画
+  const cols = track.querySelectorAll('.line');
+  const act = [...cols].filter(c=>c.classList.contains('active') && c.offsetParent!==null);
+  if(!act.length) return;
+  const fr = act[0].getBoundingClientRect();
+  const la = act[act.length-1].getBoundingClientRect();
+  const g = guide.getBoundingClientRect();
+  const diff = (fr.top + la.bottom)/2 - (g.top + g.height/2);
+  if(Math.abs(diff) < 1) return;
+  let cur;
+  try{ cur = new DOMMatrix(getComputedStyle(track).transform).m42; }
+  catch(e){ cur = baseTx; }
+  const prev = track.style.transition;
+  track.style.transition = 'none';
+  track.style.transform = 'translateY(' + (cur - diff) + 'px)';
+  track.offsetHeight;                          // 提交，不进动画
+  track.style.transition = prev;
+  baseTx = cur - diff;
+}
+// 字体就绪后：重排蒙文 + 按当前进度重新精确居中
+if(document.fonts && document.fonts.ready){ document.fonts.ready.then(()=>{ remeasureMenk(); forceRecentre(); }); }
+// 该行是否含中文（CJK）字符：用于区分“外文原文行”和“中文翻译行”
+function lineHasCJK(i){ return /[\u4e00-\u9fff]/.test((lyrics[i] && lyrics[i].zh) || ''); }
+// 行语言分类：mon(蒙文) / zh(中文译文) / foreign(外文原文：英文/日文/韩文等)
+//   —— 日文原文含汉字，光靠“有没有CJK汉字”会把日文误判成中文，故先用假名/谚文判外文
+function lineLang(i){
+  const s=(lyrics[i] && lyrics[i].zh) || '';
+  if(hasMongolChar(s)) return 'mon';
+  if(/[\u3040-\u30FF\uAC00-\uD7AF]/.test(s)) return 'foreign'; // 日文假名 / 韩文音节 → 外文原文
+  if(/[\u4e00-\u9fff]/.test(s)) return 'zh';                   // 纯汉字(无假名) → 中文译文
+  return 'foreign';                                            // 拉丁字母等 → 外文原文
+}
+function highlight(idx, force){
+  if(idx === activeIdx && !force) return;
+  activeIdx = idx;
+  const cols = track.querySelectorAll('.line');
+  const pureZh = document.body.dataset.purezh==='1';
+  // 当前应高亮的行集合。蒙汉双语：一行 .line 内已含 mon+zh，高亮单行即可；
+  // 外语双语（中英等）：原文行与翻译行是两个独立 .line，需按“语言不同+时间接近”成组一起高亮
+  const activeSet = new Set();
+  if(idx>=0){
+    if(pureZh){
+      // 外语双语：原文行与翻译行是两个独立 .line。
+      // 只把“紧邻的一行”语言不同且时间几乎相同的配对一起高亮（一句原文+一句翻译，最多2~3行），
+      // 绝不用 while 向上下游链式扩展——否则 EN/ZH 严格交替、相邻行时间差常<3s，会把整段连亮。
+      activeSet.add(idx);
+      // 用语言分类(中文译文 vs 外文原文)判定“原文+翻译”一对；外文含英/日/韩，日文假名也能正确归为外文。
+      // 关键：LRC 固定“原文行在前、翻译行紧随其后”（见 README 歌词写法）。故按【行序】配对——
+      //   当前是原文(foreign)→翻译在下一行；当前是翻译(zh)→原文在上一行。最多凑成 2 行一句。
+      // 不再用“时间差<2s”判断：不少歌词原文/翻译时间轴错开>2s，会漏配导致原文不高亮（手机横屏双语的bug）。
+      // 只认紧邻 1 行、语言相反，天然不会链式扩展，无需时间阈值。
+      const curLang = lineLang(idx);
+      if(curLang==='foreign'){
+        if(idx+1<lyrics.length && lineLang(idx+1)==='zh') activeSet.add(idx+1);
+        else if(idx-1>=0 && lineLang(idx-1)==='zh') activeSet.add(idx-1);
+      }else if(curLang==='zh'){
+        if(idx-1>=0 && lineLang(idx-1)==='foreign') activeSet.add(idx-1);
+        else if(idx+1<lyrics.length && lineLang(idx+1)==='foreign') activeSet.add(idx+1);
+      }
+    }else{
+      activeSet.add(idx);
+    }
+  }
+  cols.forEach((c,i)=>{
+    c.classList.toggle('active', activeSet.has(i));
+    c.classList.toggle('dim', idx>=0 && !activeSet.has(i));
+  });
+  if(idx>=0 && cols[idx]){
+    if(pureZh){
+      // 横排：纵向平移，让当前（组）垂直居中。
+      // 注意：仅原文/仅中文时会把部分行 display:none，隐藏行 offsetTop=0、offsetHeight=0，
+      // 若参与计算会把中心点拉偏、导致高亮行被推到屏幕外。故这里只用“可见行”算中心。
+      const isVis = j => cols[j] && cols[j].offsetParent!==null;
+      const visActive = [...activeSet].filter(isVis).sort((a,b)=>a-b);
+      let groupCenter;
+      if(visActive.length){
+        const first=cols[visActive[0]], last=cols[visActive[visActive.length-1]];
+        groupCenter=(first.offsetTop + last.offsetTop + last.offsetHeight)/2;
+      } else {
+        // 当前组没有可见行（极端情况）：退化为以视口中心为准，不乱跳
+        groupCenter = stage.clientHeight/2;
+      }
+      const vh = stage.clientHeight;
+      // 虚线 #guide 在 stage 内 top:50%（从 stage 边框顶算起）；track 会被 stage 的
+      // padding-top 往下顶（全屏时 #stage 有 padding-top:40px）。这些偏移用“现场测量”
+      // 一次性吃掉，不必逐项猜公式（现场实测闭环收敛，不受全屏 padding/字体异步影响）。
+      // 注意：groupCenter 用 offsetTop(相对track) 而虚线在 stage 坐标系，二者不一致，
+      // 所以这里只用 formulaBase 当“初值”，最终位置一律以 exactCenterY 的视口实测为准。
+      const stagePadTop = parseFloat(getComputedStyle(stage).paddingTop) || 0;
+      const formulaBase = vh/2 - stagePadTop - groupCenter;
+      baseTx = formulaBase;
+      if(isDragging) return;
+      // 换句：现场精确测出“让高亮组中心落在虚线上”的目标 translateY，再带过渡平滑滚过去。
+      // 每句都实测 → 高亮句永远精确压在虚线上（虚线压到哪句=哪句高亮），且保留 .45s 动画。
+      // force（切歌/重居中）时瞬时定位、不动画。
+      const targetY = exactCenterY(formulaBase, cols[visActive[0]], cols[visActive[visActive.length-1]]);
+      baseTx = targetY;
+      track.style.transition = force ? 'none' : '';
+      track.style.transform = 'translateY(' + targetY + 'px)';
+      if(force){ track.offsetHeight; track.style.transition=''; }
+      lastHiTs = Date.now();   // 记录换句时刻，动画跑完后再静默校准
+    } else {
+      // 蒙文竖排：横向平移，让当前句水平居中
+      const c = cols[idx];
+      const viewportW = stage.clientWidth;
+      const lineCenter = c.offsetLeft + c.offsetWidth/2;
+      baseTx = viewportW/2 - lineCenter;   // 记下基准位移，拖动时在此基础上叠加
+      if(isDragging) return;
+      track.style.transition = force ? 'none' : '';
+      track.style.transform = 'translateX(' + baseTx + 'px)';
+      if(force){ track.offsetHeight; track.style.transition = ''; }
+    }
+  }
+}
+
+/* ============ 播放进度驱动 ============ */
+audio.addEventListener('loadedmetadata', ()=>{ showAudioInfo(); });
+audio.addEventListener('timeupdate', ()=>{
+  if(!lyrics.length) return;
+  if(isDragging) return;   // 拖动中不让进度把画面抢回去
+  const t = audio.currentTime*1000;
+  let idx = -1;
+  for(let i=0;i<lyrics.length;i++){ if(lyrics[i].time <= t) idx = i; else break; }
+  highlight(idx);
+  cppUpdateProgress();
+  calibrateActive();   // 换句动画跑完后静默校准，保证高亮组精确压在虚线上
+});
+
+/* ============ 手搓自定义播放控件 ============ */
+(function customPlayerControls(){
+  const playBtn=document.getElementById('cppPlay');
+  const stopBtn=document.getElementById('cppStop');
+  const bar=document.getElementById('cppBar');
+  const fill=document.getElementById('cppFill');
+  const buf=document.getElementById('cppBuf');
+  const knob=document.getElementById('cppKnob');
+  const timeEl=document.getElementById('cppTime');
+  const muteBtn=document.getElementById('cppMute');
+  const volBar=document.getElementById('cppVolBar');
+  const volFill=document.getElementById('cppVolFill');
+  const volKnob=document.getElementById('cppVolKnob');
+
+  const fmt=s=>{
+    if(!isFinite(s)||s<0) s=0;
+    s=Math.floor(s);
+    const m=Math.floor(s/60), ss=s%60;
+    return String(m).padStart(2,'0')+':'+String(ss).padStart(2,'0');
+  };
+  window.cppUpdateProgress=function(){
+    if(seeking) return;   // 拖动中不让播放进度把画面抢回去（防抽搐）
+    const d=audio.duration, c=audio.currentTime;
+    const pct=(isFinite(d)&&d>0)?(c/d*100):0;
+    fill.style.width=pct+'%';
+    knob.style.left=pct+'%';
+    timeEl.textContent=fmt(c)+' / '+fmt(d);
+    // 缓冲
+    try{
+      if(audio.buffered&&audio.buffered.length&&isFinite(d)&&d>0){
+        const be=audio.buffered.end(audio.buffered.length-1);
+        buf.style.width=Math.min(100,be/d*100)+'%';
+      }else buf.style.width='0';
+    }catch(e){}
+  };
+  const updPlayIcon=()=>{ playBtn.textContent = audio.paused?'▶':'❚❚'; };
+  window.cppUpdPlayIcon=updPlayIcon;
+
+  playBtn.addEventListener('click', ()=>{
+    if(!audio.src){ return; }
+    if(audio.paused) audio.play(); else audio.pause();
+  });
+  stopBtn.addEventListener('click', ()=>{
+    if(!audio.src) return;
+    audio.pause();
+    try{ audio.currentTime=0; }catch(e){}
+    cppUpdateProgress();
+  });
+  audio.addEventListener('play', updPlayIcon);
+  audio.addEventListener('pause', updPlayIcon);
+  audio.addEventListener('ended', updPlayIcon);
+  audio.addEventListener('loadedmetadata', cppUpdateProgress);
+  audio.addEventListener('durationchange', cppUpdateProgress);
+  audio.addEventListener('progress', cppUpdateProgress);
+  audio.addEventListener('timeupdate', cppUpdateProgress);
+
+  // 进度条：拖动中只更新视觉，松手（或点击）才真正跳转
+  let seeking=false, pendingRatio=0;
+  // 只更新视觉（填充/滑块/时间），不改动 audio.currentTime
+  const paintRatio=ratio=>{
+    if(!(isFinite(audio.duration)&&audio.duration>0)) return;
+    fill.style.width=ratio*100+'%';
+    knob.style.left=ratio*100+'%';
+    timeEl.textContent=fmt(ratio*audio.duration)+' / '+fmt(audio.duration);
+  };
+  const seekFromEvent=e=>{
+    const r=bar.getBoundingClientRect();
+    let x=(e.touches?e.touches[0].clientX:e.clientX)-r.left;
+    x=Math.max(0,Math.min(r.width,x));
+    pendingRatio=x/r.width;      // 记下待提交位置
+    paintRatio(pendingRatio);    // 拖动中只刷新视觉
+  };
+  const commitSeek=()=>{         // 松手/点击才真正跳转
+    if(isFinite(audio.duration)&&audio.duration>0){
+      audio.currentTime=pendingRatio*audio.duration;
+    }
+  };
+  bar.addEventListener('mousedown', e=>{ if(!audio.src)return; seeking=true; bar.classList.add('drag'); seekFromEvent(e); e.preventDefault(); });
+  window.addEventListener('mousemove', e=>{ if(seeking) seekFromEvent(e); });
+  window.addEventListener('mouseup', ()=>{ if(seeking){seeking=false; bar.classList.remove('drag'); commitSeek();} });
+  bar.addEventListener('touchstart', e=>{ if(!audio.src)return; seeking=true; bar.classList.add('drag'); seekFromEvent(e); e.preventDefault(); },{passive:false});
+  bar.addEventListener('touchmove', e=>{ if(seeking){seekFromEvent(e); e.preventDefault();} },{passive:false});
+  bar.addEventListener('touchend', ()=>{ if(seeking){seeking=false; bar.classList.remove('drag'); commitSeek();} });
+
+  // 音量
+  const updVolIcon=()=>{ muteBtn.textContent = (audio.muted||audio.volume===0)?'🔇':'🔊'; };
+  const applyVol=v=>{ v=Math.max(0,Math.min(1,v)); audio.volume=v; audio.muted=(v===0)?true:false;
+    volFill.style.width=v*100+'%'; volKnob.style.left=v*100+'%'; updVolIcon(); };
+  let volDragging=false;
+  const volFromEvent=e=>{
+    const r=volBar.getBoundingClientRect();
+    let x=(e.touches?e.touches[0].clientX:e.clientX)-r.left;
+    x=Math.max(0,Math.min(r.width,x));
+    applyVol(x/r.width);
+  };
+  // 初始音量
+  applyVol(audio.volume&&!audio.muted?audio.volume:0.8);
+  muteBtn.addEventListener('click', ()=>{
+    if(audio.muted||audio.volume===0){ audio.muted=false; if(audio.volume===0) applyVol(0.6); else {audio.muted=false; volFill.style.width=audio.volume*100+'%'; volKnob.style.left=audio.volume*100+'%'; updVolIcon();} }
+    else { audio.muted=true; updVolIcon(); }
+  });
+  volBar.addEventListener('mousedown', e=>{ volDragging=true; volBar.classList.add('drag'); volFromEvent(e); e.preventDefault(); });
+  window.addEventListener('mousemove', e=>{ if(volDragging) volFromEvent(e); });
+  window.addEventListener('mouseup', ()=>{ if(volDragging){volDragging=false; volBar.classList.remove('drag');} });
+  volBar.addEventListener('touchstart', e=>{ volDragging=true; volBar.classList.add('drag'); volFromEvent(e); e.preventDefault(); },{passive:false});
+  volBar.addEventListener('touchmove', e=>{ if(volDragging){volFromEvent(e); e.preventDefault();} },{passive:false});
+  volBar.addEventListener('touchend', ()=>{ if(volDragging){volDragging=false; volBar.classList.remove('drag');} });
+  audio.addEventListener('volumechange', updVolIcon);
+})();
+
+/* ============ 拖动歌词 → 松手跳转（擦刮模型，跟手方向同 foobar 插件）============ */
+(function enableLyricDrag(){
+  let startX=0, startY=0, startTx=0, curTx=0, moved=0, pointerId=null;
+  const DRAG_TH = 4;                 // 超过这个像素算拖动，否则视为点击
+  let curHighlight=-1;
+
+  // 依据“当前实际位移”找离虚线最近的句子。
+  // 坐标统一用 getBoundingClientRect（视口坐标）：transform/padding/全屏偏移都已反映在 rect 里，
+  // 不再手算 curTx+offsetTop（那会漏掉 track 的 padding-top，导致高亮句系统性偏到虚线下方一句）。
+  const nearestIdx=()=>{
+    const cols=[...track.querySelectorAll('.line')];
+    const pureZh=document.body.dataset.purezh==='1';
+    // ★高亮判定中心必须读「虚线 #guide 的真实坐标」，不能用 stage 正中：
+    //   导航栏放底部时，CSS 把 #guide 上移了半个工具栏高度（top:calc(50% - bar-h/2)），
+    //   而歌词视觉上也随之上移对齐虚线。若这里仍按 stage 中心算，判定中心会比虚线低半截，
+    //   导致“没碰到虚线就高亮 / 高亮与虚线错位”。播放对齐(exactCenterY/calibrateActive)本就
+    //   用 guide 真实坐标，这里保持一致。
+    const gr=guide.getBoundingClientRect();
+    if(pureZh){
+      const center=gr.top+gr.height/2;          // 横排：虚线真实 Y
+      let best=0,bd=Infinity;
+      cols.forEach((c,i)=>{
+        if(c.offsetParent===null) return;        // 跳过被 display:none 隐藏的行
+        const r=c.getBoundingClientRect();
+        const d=Math.abs((r.top+r.height/2)-center);
+        if(d<bd){bd=d;best=i;}
+      });
+      return best;
+    }
+    const center=gr.left+gr.width/2;            // 竖排：竖线真实 X
+    let best=0, bd=Infinity;
+    cols.forEach((c,i)=>{
+      if(c.offsetParent===null) return;
+      const r=c.getBoundingClientRect();
+      const d=Math.abs((r.left+r.width/2)-center);
+      if(d<bd){bd=d;best=i;}
+    });
+    return best;
+  };
+  // 拖动“高亮”专用：只有参考线真正“穿过”某行（横线落在该行框内，含小容差）才返回该行，
+  //   否则返回 -1（不高亮）。与 nearestIdx（永远取最近句、用于松手吸附跳转）区分开，
+  //   解决“没碰到参考线就高亮”的问题。容差用于跨过同句外文/中文之间的小间距，避免闪烁。
+  const intersectIdx=()=>{
+    const cols=[...track.querySelectorAll('.line')];
+    const pureZh=document.body.dataset.purezh==='1';
+    const tol=6;
+    if(pureZh){
+      const sr=stage.getBoundingClientRect();
+      const gy=sr.top+sr.height/2;              // 横排：虚线真实 Y
+      let best=-1,bd=Infinity;
+      cols.forEach((c,i)=>{
+        if(c.offsetParent===null) return;
+        const r=c.getBoundingClientRect();
+        if(gy>=r.top-tol && gy<=r.bottom+tol){  // 参考线穿过该行
+          const d=Math.abs((r.top+r.height/2)-gy);
+          if(d<bd){bd=d;best=i;}
+        }
+      });
+      return best;
+    }
+    const sr=stage.getBoundingClientRect();
+    const gx=sr.left+sr.width/2;                // 竖排：竖线真实 X
+    let best=-1,bd=Infinity;
+    cols.forEach((c,i)=>{
+      if(c.offsetParent===null) return;
+      const r=c.getBoundingClientRect();
+      if(gx>=r.left-tol && gx<=r.right+tol){
+        const d=Math.abs((r.left+r.width/2)-gx);
+        if(d<bd){bd=d;best=i;}
+      }
+    });
+    return best;
+  };
+  const setHi=i=>{
+    if(i===curHighlight) return;
+    curHighlight=i; activeIdx=i;
+    const cols=track.querySelectorAll('.line');
+    const pureZh=document.body.dataset.purezh==='1';
+    // 横排外文：原文行与翻译行是两个独立 .line，按“句”整体高亮（原文+紧邻翻译，最多2行），
+    //   与播放时 highlight() 的成组规则一致，保证拖动时永远只亮一句。
+    // 竖排/纯中文：只亮当前单行。
+    let set=new Set();
+    if(i>=0){
+      if(pureZh){
+        // 与播放时 highlight() 一致：按行序配对（原文在前、翻译紧随），不依赖时间差
+        set.add(i);
+        const curLang=lineLang(i);
+        if(curLang==='foreign'){
+          if(i+1<lyrics.length && lineLang(i+1)==='zh') set.add(i+1);
+          else if(i-1>=0 && lineLang(i-1)==='zh') set.add(i-1);
+        }else if(curLang==='zh'){
+          if(i-1>=0 && lineLang(i-1)==='foreign') set.add(i-1);
+          else if(i+1<lyrics.length && lineLang(i+1)==='foreign') set.add(i+1);
+        }
+      }else{
+        set.add(i);
+      }
+    }
+    cols.forEach((c,k)=>{c.classList.toggle('active',set.has(k));c.classList.toggle('dim',i>=0&&!set.has(k));});
+  };
+
+  stage.addEventListener('pointerdown', e=>{
+    if(!lyrics.length) return;
+    if(pinching) return;                              // 双指缩放中，不启动单指拖动
+    if(e.button!==0 && e.pointerType==='mouse') return; // 只响应左键/触摸
+    isDragging=true; moved=0; pointerId=e.pointerId;
+    startX=e.clientX; startY=e.clientY;
+    startTx=baseTx; curTx=baseTx;      // 以按下时的位移为基准（绝对，不累加）
+    track.style.transition='none';
+    guide.classList.add('show');       // 拖动：显示居中参考虚线
+    stage.setPointerCapture(e.pointerId);
+    e.preventDefault();
+  });
+  stage.addEventListener('pointermove', e=>{
+    if(!isDragging || e.pointerId!==pointerId) return;
+    const totalX=e.clientX-startX, totalY=e.clientY-startY;
+    moved=Math.max(moved, Math.abs(totalX)+Math.abs(totalY));
+    // 跟手模型：手往右/下拖 → 内容往右/下走，方向直观不反
+    const pureZh=document.body.dataset.purezh==='1';
+    if(pureZh){
+      curTx = startTx + totalY;
+      track.style.transform='translateY('+curTx+'px)';
+    }else{
+      curTx = startTx + totalX;
+      track.style.transform='translateX('+curTx+'px)';
+    }
+    setHi(nearestIdx());              // 拖动中实时高亮（以虚线真实位置为判定中心，与播放对齐一致），不 seek
+    e.preventDefault();
+  });
+  // 双击全屏：复用“点按(非拖动)”判定，触屏/鼠标通用。
+  // 不能挂在 document 的 touchstart 上——pointerdown 会先把 isDragging 置 true 并捕获指针，
+  // touchstart 里看到 isDragging 就直接 return 了，导致触屏双击永远计不到第二次。
+  let lastTapTime=0, lastTapX=0, lastTapY=0;
+  function checkDoubleTap(e){
+    if(e && e.pointerType==='mouse') return;   // 鼠标走下面的原生 dblclick，避免重复触发
+    const now=Date.now();
+    const dx=(e?e.clientX:0)-lastTapX, dy=(e?e.clientY:0)-lastTapY;
+    if(now-lastTapTime<320 && Math.abs(dx)<30 && Math.abs(dy)<30){
+      lastTapTime=0; toggleFull(); return true;
+    }
+    lastTapTime=now; lastTapX=e?e.clientX:0; lastTapY=e?e.clientY:0;
+    return false;
+  }
+  const end=(ev)=>{
+    if(!isDragging) return;
+    isDragging=false;
+    guide.classList.remove('show');    // 松手：隐藏参考虚线
+    try{stage.releasePointerCapture(pointerId);}catch(_){}
+    const idx=nearestIdx();
+    const dragged = moved>DRAG_TH;
+    if(dragged){
+      // 只有拖动才跳转播放
+      if(audio.duration){ audio.currentTime=lyrics[idx].time/1000; audio.play(); }
+      highlight(idx,true);            // 吸附：居中到该句（回到合法位置，消除错位）
+    }else{
+      // 点击（几乎没拖动）：先判双击全屏；不是双击才把画面拉回当前播放句
+      const wasDouble = ev && ev.type==='pointerup' && checkDoubleTap(ev);
+      if(!wasDouble) highlight(activeIdx>=0?activeIdx:0, true);
+    }
+    curHighlight=-1;
+    pointerId=null;
+  };
+  stage.addEventListener('pointerup', end);
+  stage.addEventListener('pointercancel', end);
+
+  // 双击切换全屏：与是否加载歌词无关，没播放歌曲时也能双击全屏/退出。
+  // 绑在 document 上，覆盖歌词区(stage/track)与空白提示区(#empty，它不在 stage 内)；
+  // 用原生 dblclick，拖动歌词不会误触发（拖动不产生 dblclick）。
+  document.addEventListener('dblclick', e=>{
+    // 点在工具栏/设置面板/播放列表面板/按钮等交互控件上不处理
+    if(e.target.closest('#bar,#setPanel,#plPanel,button,label,input,select,a,textarea')) return;
+    toggleFull();
+  });
+
+  // 触屏双击全屏已合并进歌词区的指针逻辑（见 end()/checkDoubleTap），
+  // 因为 pointerdown 会先置 isDragging 并捕获指针，挂在 touchstart 上会被直接 return 而失效。
+  // 桌面鼠标双击仍走上面的原生 dblclick。
+
+  /* ===== 触屏：双指捏合 → 缩放字号（与鼠标 Ctrl+滚轮 等效） ===== */
+  let pinching=false, pinchDist=0, pinchFs=0;
+  const dist2 = t=>Math.hypot(t[0].clientX-t[1].clientX, t[0].clientY-t[1].clientY);
+  stage.addEventListener('touchstart', e=>{
+    if(e.touches.length===2){
+      pinching=true; isDragging=false;
+      pinchDist=dist2(e.touches); pinchFs=+spin.value;
+      guide.classList.remove('show');
+      try{stage.releasePointerCapture(pointerId);}catch(_){}
+    }
+  }, {passive:true});
+  stage.addEventListener('touchmove', e=>{
+    if(pinching && e.touches.length===2){
+      e.preventDefault();                       // 阻止页面缩放/滚动
+      setFs(pinchFs + (dist2(e.touches)-pinchDist)/4);  // 每 4px 变化 ≈ 1 号字
+    }
+  }, {passive:false});
+  const pinchEnd = e=>{ if(e.touches.length<2) pinching=false; };
+  stage.addEventListener('touchend', pinchEnd);
+  stage.addEventListener('touchcancel', pinchEnd);
+})();
+
+
+/* ============ 文件载入 ============ */
+const msgEl = document.getElementById('msg');
+const lrcNameEl = document.getElementById('lrcName');
+function showMsg(t){ msgEl.textContent = t || ''; }
+
+/* 用 UTF-8 读，若出现乱码特征则用 GBK 重读（很多蒙古文/中文 lrc 是 GBK/ANSI） */
+function readLrcSmart(file, cb){
+  const r = new FileReader();
+  r.onload = ()=>{
+    let txt = r.result;
+    // 乱码特征：替换字符 或 常见 UTF-8 误读
+    if(/\uFFFD/.test(txt) || /[锟斤拷烫]/.test(txt)){
+      const r2 = new FileReader();
+      r2.onload = ()=>cb(r2.result);
+      r2.readAsText(file, 'GBK');
+    }else{
+      cb(txt);
+    }
+  };
+  r.readAsText(file, 'UTF-8');
+}
+
+function loadLrcFiles(fs){
+  fs = [...fs].filter(f=>/\.(lrc|txt)$/i.test(f.name));
+  if(!fs.length){ showMsg('没选到 .lrc 歌词文件'); return; }
+  let done = 0, total = 0, firstGoodTxt = null, firstGoodName = '';
+  const seq = playSeq;
+  fs.forEach(f=>{
+    readLrcSmart(f, txt=>{
+      const arr = parseLRC(txt);
+      knownLrc[lrcBase(f.name)] = txt;   // 缓存，切歌时按同名自动配对
+      if(arr.length){
+        if(!firstGoodTxt){ firstGoodTxt = txt; firstGoodName = f.name; }
+        // 若和当前播放曲同名，立即套用
+        if(curAudioFile && lrcBase(curAudioFile.name)===lrcBase(f.name)){
+          if(typeof seq!=='undefined' && seq!==playSeq){ done++; finish(); return; }  // 切歌后到达，别覆盖新歌歌词
+          lyrics = arr; activeIdx=-1; render();
+        }
+        total += arr.length;
+      }
+      done++;
+      if(done===fs.length) finish();
+    });
+  });
+  function finish(){
+    if(done < fs.length) return;
+    render();
+    if(lyrics.length){
+      lrcNameEl.textContent = '✓ ' + fs.map(f=>f.name).join(', ');
+      showMsg('已载入 ' + lyrics.length + ' 句歌词');
+      setTimeout(()=>showMsg(''), 2500);
+    }else if(firstGoodTxt && curAudioFile){
+      // 手动开歌词 = 强制贴到当前歌曲（文件名对不上也照贴，用户主动操作优先）
+      if(typeof seq==='undefined' || seq===playSeq){
+        lyrics = parseLRC(firstGoodTxt); activeIdx=-1; render();
+        lrcNameEl.textContent = '✓ ' + firstGoodName;
+        showMsg('已载入 ' + lyrics.length + ' 句歌词');
+        setTimeout(()=>showMsg(''), 2500);
+      }
+    }else if(total>0){
+      // 解析到了歌词但当前没在放歌：已缓存，切到同名歌自动用
+      lrcNameEl.textContent = '✓ 已缓存 ' + fs.map(f=>f.name).join(', ');
+      showMsg('已缓存 ' + total + ' 句歌词，播放同名歌曲时自动套用');
+      setTimeout(()=>showMsg(''), 2500);
+    }else{
+      showMsg('解析到 0 句歌词——请检查歌词是否是 [00:00.00] 时间轴格式');
+    }
+  }
+}
+
+/* ============ 精简 ID3v2 解析（读内嵌歌词 USLT/SYLT + 封面 APIC，纯浏览器、无外部库） ============ */
+function decodeID3Size(b){ return ((b[0]&0x7f)<<21)|((b[1]&0x7f)<<14)|((b[2]&0x7f)<<7)|(b[3]&0x7f); }
+
+function parseID3(buf){
+  const v = new Uint8Array(buf);
+  if(v.length < 10 || v[0]!==0x49 || v[1]!==0x44 || v[2]!==0x33) return null; // "ID3"
+  const ver = v[3];
+  const tagSize = decodeID3Size(v.subarray(6,10));
+  let p = 10;
+  const end = Math.min(10 + tagSize, v.length);
+  const frames = [];
+
+  const readFrame = ()=>{
+    if(ver >= 4){
+      if(p+10 > end) return false;
+      const id = String.fromCharCode(v[p],v[p+1],v[p+2],v[p+3]);
+      const size = decodeID3Size(v.subarray(p+4,p+8));
+      const flags = (v[p+8]<<8)|v[p+9];
+      let dataStart = p+10, dataSize = size;
+      // ID3v2.4 帧头可能带数据长度指示器（flags 里标记），跳过 4 字节
+      if(flags & 0x0001){ dataStart += 4; dataSize = Math.max(0, dataSize-4); }
+      frames.push({id, data: v.subarray(dataStart, dataStart+dataSize)});
+      p = dataStart + dataSize;
+      return true;
+    }else{ // v2.2 / v2.3：3或4字节 ID + 3或4字节 size（非同步安全整数）+ 2字节 flag
+      const idLen = (ver===2)?3:4;
+      if(p+idLen+4 > end) return false;
+      let id=''; for(let i=0;i<idLen;i++) id+=String.fromCharCode(v[p+i]);
+      p += idLen;
+      const size = (ver===2)
+        ? ((v[p]<<16)|(v[p+1]<<8)|v[p+2])                       // v2.2: 24位普通整数
+        : (ver===4 ? decodeID3Size(v.subarray(p,p+4))            // v2.4: 同步安全整数
+                   : (((v[p]&0xff)<<24)|((v[p+1]&0xff)<<16)|((v[p+2]&0xff)<<8)|(v[p+3]&0xff))); // v2.3: 普通32位整数(非同步安全)
+      p += 4 + 2; // size + flags
+      frames.push({id, data: v.subarray(p, p+size)});
+      p += size;
+      return true;
+    }
+  };
+  while(p+1 < end && v[p]!==0x00){ if(!readFrame()) break; }
+
+  // 解码文本帧：按编码前缀判断 UTF-16 / UTF-8 / 其它
+  const decodeText = (d)=>{
+    if(!d || !d.length) return '';
+    const enc = d[0];
+    const body = d.subarray(1);
+    let s='';
+    try{
+      if(enc===1 || enc===2){
+        let bytes = body;
+        // 带 BOM 时去掉
+        if(bytes.length>=2 && ((bytes[0]===0xFF&&bytes[1]===0xFE)||(bytes[0]===0xFE&&bytes[1]===0xFF))) bytes = bytes.subarray(2);
+        s = new TextDecoder(enc===2?'utf-16be':'utf-16le').decode(bytes);
+      }
+      else if(enc===3){ s = new TextDecoder('utf-8').decode(body); }
+      else { s = new TextDecoder('utf-8').decode(body); } // 0=ISO-8859-1，蒙古文/中文多存为 UTF-8，按 utf-8 兜底
+    }catch(_){ return ''; }
+    // 清理：ID3 文本常带尾部空终止符/控制字符，解码后会变成 ▯ 方块，这里去掉
+    return s.replace(/\u0000/g,'').replace(/[\u0001-\u001F\u007F\uFFFD]/g,'').trim();
+  };
+
+  // 图片签名兜底：校验 img 是否以已知图片头开头；不是则在整帧数据里搜索签名定位真实起点
+  const snapImage = (img, full, startHint)=>{
+    const sigs = [
+      {mime:'image/jpeg', b:[0xFF,0xD8,0xFF]},
+      {mime:'image/png',  b:[0x89,0x50,0x4E,0x47]},
+      {mime:'image/gif',  b:[0x47,0x49,0x46,0x38]},
+      {mime:'image/webp', b:[0x52,0x49,0x46,0x46]}, // RIFF....WEBP
+    ];
+    const startsWith=(arr,sig)=>{ if(arr.length<sig.b.length) return false; for(let i=0;i<sig.b.length;i++) if(arr[i]!==sig.b[i]) return false; return true; };
+    // 已从正确起点截取：直接确认签名并顺带纠正 mime
+    for(const sig of sigs){ if(startsWith(img, sig)){ out.pictureMime = sig.mime; return img; } }
+    // 否则在整帧里搜索最近的签名，从命中处截到末尾
+    let best=-1, bestMime='';
+    for(const sig of sigs){
+      const b=sig.b;
+      for(let i=0; i+b.length<=full.length; i++){
+        let ok=true; for(let k=0;k<b.length;k++) if(full[i+k]!==b[k]){ok=false;break;}
+        if(ok){ best=i; bestMime=sig.mime; break; }
+      }
+      if(best>=0) break;
+    }
+    if(best>=0){ out.pictureMime = bestMime; return full.subarray(best); }
+    return img.length? img : null; // 搜不到签名也返回原片段（交给 <img> 自行成败）
+  };
+
+  const out = {title:'', artist:'', album:'', picture:null, pictureMime:'', uslt:'', sylt:null, txxxList:[]};
+  for(const f of frames){
+    const d = f.data;
+    if(f.id==='TIT2' || f.id==='TT2') out.title  = decodeText(d);
+    else if(f.id==='TPE1' || f.id==='TP1') out.artist = decodeText(d);
+    else if(f.id==='TALB' || f.id==='TAL') out.album  = decodeText(d);
+    else if(f.id==='APIC' || f.id==='PIC'){
+      try{
+        const enc0 = d[0];               // 文本编码：0=ISO 1=UTF16LE 2=UTF16BE 3=UTF8
+        let o=1;
+        if(ver>=3){ // MIME 以 \0 结尾
+          let s=o; while(o<d.length && d[o]!==0) o++;
+          out.pictureMime = new TextDecoder('ascii').decode(d.subarray(s,o)); o++;
+        }else{ o+=3; out.pictureMime='image/'; } // v2.2 PIC: 3字节图片格式
+        o++; // 图片类型(1字节)
+        // 描述：以 \0 结束；UTF-16(enc 1/2) 终止符是 \0\0，其余是单 \0
+        const term = (enc0===1||enc0===2)?2:1;
+        let guard=0;
+        while(o<d.length){
+          if(term===1 && d[o]===0){ o+=1; break; }
+          if(term===2 && d[o]===0 && d[o+1]===0){ o+=2; break; }
+          o++; if(++guard>4000) break;
+        }
+        let img = d.subarray(o);
+        // 兜底：用图片签名校验/定位真实起点（描述编码五花八门，防止起点偏移导致图片损坏）
+        img = snapImage(img, d, o);
+        if(img && img.length>0){ out.picture = img; }
+      }catch(_){}
+    }
+    else if(f.id==='TXXX' || f.id==='TXX'){
+      // TXXX: 1字节编码 + 描述(按编码,\0结尾) + 值(按编码,余下)
+      try{
+        const enc=d[0];
+        const u16=(enc===1||enc===2);
+        let o=1, desc='';
+        if(u16){
+          const arr=[]; let p=o;
+          while(p<d.length-1 && !(d[p]===0 && d[p+1]===0)){ arr.push(d[p]); p+=2; }
+          desc=new TextDecoder(enc===2?'utf-16be':'utf-16le').decode(new Uint8Array(arr));
+          o=p+2;
+        }else{
+          const arr=[]; let p=o;
+          while(p<d.length && d[p]!==0){ arr.push(d[p]); p++; }
+          desc=new TextDecoder('utf-8').decode(new Uint8Array(arr));
+          o=p+1;
+        }
+        let val='';
+        try{ val=decodeText(new Uint8Array([enc, ...d.subarray(o)])); }catch(_){}
+        out.txxxList.push({desc, val});
+      }catch(_){}
+    }
+    else if(f.id==='USLT' || f.id==='ULT'){
+      try{
+        let o=1+3; // 编码(1) + 语言(3)，之后是内容描述（以 \0 结束）
+        // 内容描述：按编码找结束符
+        const enc=d[0]; const term = (enc===1||enc===2)?[0,0]:[0];
+        let guard=0;
+        while(o<d.length-1){
+          if(term.length===1 && d[o]===0){ o+=1; break; }
+          if(term.length===2 && d[o]===0 && d[o+1]===0){ o+=2; break; }
+          o++; if(++guard>2000) break;
+        }
+        // 去掉头部后，对歌词正文解码
+        out.uslt = decodeText(new Uint8Array([enc, ...d.subarray(o)]));
+      }catch(_){}
+    }
+    else if(f.id==='SYLT' || f.id==='SLT'){
+      try{
+        const enc=d[0]; const fmt=d[5]; // 时间戳格式 ms
+        let o=6;
+        // 内容描述 \0 结束
+        const term=(enc===1||enc===2)?2:1; let guard=0;
+        while(o<d.length-1){
+          if(term===1 && d[o]===0){ o+=1; break; }
+          if(term===2 && d[o]===0 && d[o+1]===0){ o+=2; break; }
+          o++; if(++guard>2000) break;
+        }
+        const arr=[];
+        while(o+1 < d.length){
+          const ts = (d[o]<<24)|(d[o+1]<<16)|(d[o+2]<<8)|d[o+3]; o+=4;
+          let s=o; while(o<d.length && d[o]!==0) o++;
+          const txt = decodeText(new Uint8Array([enc, ...d.subarray(s,o)])); o++;
+          arr.push({time: fmt===2? ts : ts*1000, text: txt});
+        }
+        out.sylt = arr;
+      }catch(_){}
+    }
+  }
+  return out;
+}
+
+/* ============ 精简 FLAC 解析（读 Vorbis Comment 歌词 + PICTURE 封面，纯浏览器、无外部库） ============
+   FLAC 结构： "fLaC" + 一连串元数据块，每块 = 1字节头(type+last) + 3字节长度 + 数据
+   - 块类型 0 = STREAMINFO（跳过）
+   - 块类型 4 = VORBIS_COMMENT（TITLE=/ARTIST=/LYRICS= 等，vendor 后跟若干 "KEY=value"）
+   - 块类型 6 = PICTURE（封面：type/mime/desc/w/h/dp/colors/数据长度/图片字节）
+   产出与 parseID3 同构的对象，复用后面所有歌词/封面/标题逻辑                                 */
+function parseFLAC(buf){
+  const v = new Uint8Array(buf);
+  // 魔数 "fLaC"
+  if(v.length < 8 || v[0]!==0x66 || v[1]!==0x4C || v[2]!==0x61 || v[3]!==0x43) return null;
+  const out = {title:'', artist:'', album:'', picture:null, pictureMime:'', uslt:'', sylt:null, txxxList:[]};
+  let p = 4;
+  let isLast = false;
+  while(p + 4 <= v.length && !isLast){
+    const header = v[p];
+    const type   = header & 0x7F;     // 低7位=块类型
+    isLast       = (header & 0x80)!==0; // 最高位=是否最后一块
+    const len    = (v[p+1]<<16)|(v[p+2]<<8)|v[p+3]; // 3字节大端长度
+    p += 4;
+    if(p + len > v.length) break;     // 数据不完整（只读了文件头）则停
+    const data = v.subarray(p, p+len);
+    if(type === 4){                   // VORBIS_COMMENT
+      try{
+        let o = 0;
+        // vendor 字符串：4字节长度 + 内容
+        if(o+4 > data.length) { p += len; continue; }
+        const vlen = (data[o]|(data[o+1]<<8)|(data[o+2]<<16)|(data[o+3]<<24))>>>0; o += 4 + vlen;
+        // 用户注释数量
+        if(o+4 > data.length) break;
+        const cnt = (data[o]|(data[o+1]<<8)|(data[o+2]<<16)|(data[o+3]<<24))>>>0; o += 4;
+        for(let i=0;i<cnt && o+4<=data.length;i++){
+          const slen = (data[o]|(data[o+1]<<8)|(data[o+2]<<16)|(data[o+3]<<24))>>>0; o += 4;
+          const str = new TextDecoder('utf-8').decode(data.subarray(o, o+slen)); o += slen;
+          const eq = str.indexOf('=');
+          if(eq < 0) continue;
+          const key = str.slice(0,eq).toUpperCase();
+          const val = str.slice(eq+1);
+          if(key==='TITLE') out.title = val;
+          else if(key==='ARTIST') out.artist = val;
+          else if(key==='ALBUM') out.album = val;
+          else if(key==='LYRICS' || key==='UNSYNCED_LYRICS' || key==='LYRICS_TEXT'){
+            out.txxxList.push({desc:key, val});  // 歌词塞进 txxxList，复用 TXXX 那条配对逻辑
+          }
+        }
+      }catch(_){}
+    }else if(type === 6){             // PICTURE 封面
+      try{
+        // 注意：FLAC PICTURE 块内的多字节整数全部是【大端序】(与 Vorbis Comment 的小端不同)
+        const rdBE = (d,o)=>(((d[o]<<24)|(d[o+1]<<16)|(d[o+2]<<8)|d[o+3])>>>0);
+        let o=0;
+        o += 4; // picture type (32位)
+        const mlen = rdBE(data,o); o += 4;
+        const mime = new TextDecoder('utf-8').decode(data.subarray(o, o+mlen)); o += mlen;
+        const dlen = rdBE(data,o); o += 4;
+        o += dlen;  // 描述(UTF-8)
+        o += 4*4;   // width/height/depth/colors(各4字节，共4个字段16字节)
+        const imgLen = rdBE(data,o); o += 4;
+        let img = data.subarray(o, o+imgLen);
+        // 兜底：万一仍不对，用图片签名在全块内定位真实图片头
+        const sigs=[['image/jpeg',[0xFF,0xD8,0xFF]],['image/png',[0x89,0x50,0x4E,0x47]],
+                    ['image/gif',[0x47,0x49,0x46,0x38]],['image/webp',[0x52,0x49,0x46,0x46]]];
+        const starts=(a,b)=>{for(let i=0;i<b.length;i++)if(a[i]!==b[i])return false;return true;};
+        let ok=false; for(const s of sigs) if(starts(img,s[1])){ok=true;break;}
+        if(!ok || img.length===0){
+          for(const s of sigs){
+            let si=-1;
+            for(let i=0;i+ s[1].length<=data.length;i++){ let m=true; for(let j=0;j<s[1].length;j++) if(data[i+j]!==s[1][j]){m=false;break;} if(m){si=i;break;} }
+            if(si>=0){ img=data.subarray(si); out.pictureMime=s[0]; break; }
+          }
+        }
+        if(img.length>0){ out.picture = img; out.pictureMime = mime || out.pictureMime || 'image/jpeg'; }
+      }catch(_){}
+    }
+    p += len;
+  }
+  return out;
+}
+
+/* ============ 音频技术信息解析（格式｜码率｜采样率｜声道，纯浏览器、无外部库） ============ */
+// MP3：跳过 ID3v2，找第一个帧同步头，读 MPEG版本/比特率/采样率/声道；VBR(比特率索引0)时比特率交给 size/duration 兜底
+function parseMP3Info(buf){
+  const d=new DataView(buf), len=buf.byteLength;
+  let off=0;
+  if(len>=10 && d.getUint8(0)===0x49 && d.getUint8(1)===0x44 && d.getUint8(2)===0x33){
+    const sz=(d.getUint8(6)<<21)|(d.getUint8(7)<<14)|(d.getUint8(8)<<7)|d.getUint8(9);
+    off=10+sz;
+  }
+  const brM1=[0,32,40,48,56,64,80,96,112,128,160,192,224,256,320];
+  const brM2=[0,8,16,24,32,40,48,56,64,80,96,112,128,144,160];
+  const sr1=[44100,48000,32000], sr2=[22050,24000,16000], sr25=[11025,12000,8000];
+  for(let i=off;i<len-4;i++){
+    if(d.getUint8(i)===0xFF && (d.getUint8(i+1)&0xE0)===0xE0){
+      const b1=d.getUint8(i+1), b2=d.getUint8(i+2), b3=d.getUint8(i+3);
+      const ver=(b1>>3)&0x03;            // 3=MPEG1 2=MPEG2 0=MPEG2.5
+      const brIdx=(b2>>4)&0x0F;
+      const srIdx=(b2>>2)&0x03;
+      const chMode=(b3>>6)&0x03;         // 3=mono 其余立体声
+      let sr=0;
+      if(srIdx<3){ sr = ver===3?sr1[srIdx] : ver===2?sr2[srIdx] : ver===0?sr25[srIdx] : 0; }
+      let br=0;
+      if(brIdx>0 && brIdx<15) br = (ver===3?brM1:brM2)[brIdx];
+      return {sampleRate:sr, channels:(chMode===3?1:2), bitrateKbps:br};
+    }
+  }
+  return null;
+}
+// FLAC：读首个元数据块 STREAMINFO(type 0)，采样率20bit/声道3bit/位深5bit
+function parseFLACInfo(buf){
+  const d=new DataView(buf);
+  if(buf.byteLength<42) return null;
+  if(d.getUint8(0)!==0x66||d.getUint8(1)!==0x4C||d.getUint8(2)!==0x61||d.getUint8(3)!==0x43) return null; // fLaC
+  const type=d.getUint8(4)&0x7F;
+  const off=8;
+  if(type===0){
+    const sr=(d.getUint8(off+10)<<12)|(d.getUint8(off+11)<<4)|((d.getUint8(off+12)>>4)&0x0F);
+    const ch=((d.getUint8(off+12)>>1)&0x07)+1;
+    const bps=((d.getUint8(off+12)&0x01)<<4|(d.getUint8(off+13)>>4)&0x0F)+1;
+    return {sampleRate:sr, channels:ch, bitsPerSample:bps, bitrateKbps:0};
+  }
+  return null;
+}
+let curAudioFile=null, curAudioInfo=null, playSeq=0;   // playSeq：切歌序号，丢弃上一首的异步回调
+function showAudioInfo(){
+  const el=document.getElementById('audioInfo');
+  if(!el){ return; }
+  if(!curAudioFile){ el.textContent=''; return; }
+  const name=curAudioFile.name;
+  const fmt=/\.flac$/i.test(name)?'FLAC':(/\.mp3$/i.test(name)?'MP3':'音频');
+  const info=curAudioInfo||{};
+  const hz=info.sampleRate? info.sampleRate+'Hz':'';
+  const ch=info.channels? (info.channels===1?'单声道':info.channels===2?'立体声':info.channels+'声道'):'';
+  let br=info.bitrateKbps;
+  if(!br && audio.duration && isFinite(audio.duration) && audio.duration>0){
+    br=Math.round(curAudioFile.size*8/1024/audio.duration);
+  }
+  const brs=br? br+'kbps':'';
+  el.textContent=[fmt,brs,hz,ch].filter(Boolean).join(' ｜ ');
+}
+
+/* 内嵌歌词 → 统一成 {time,mon,zh}（相邻同时间配成蒙文+中文，复用外部 lrc 的配对规则） */
+function embeddedToLyrics(id3){
+  // ① SYLT：同步歌词帧，时间轴是“毫秒级”内建在帧里，跟文本行无关，保留自带逐帧时间
+  if(id3.sylt && id3.sylt.length){
+    const rows = id3.sylt.map(x=>({time:x.time, text:(x.text||'').trim()})).filter(x=>x.text);
+    rows.sort((a,b)=>a.time-b.time);
+    const out=[];
+    for(let i=0;i<rows.length;i++){
+      const cur=rows[i], nxt=rows[i+1];
+      if(nxt && Math.abs(nxt.time-cur.time)<30){ out.push({time:cur.time, mon:cur.text, zh:nxt.text}); i++; }
+      else out.push({time:cur.time, mon:cur.text, zh:''});
+    }
+    return {lyrics:out, note:''};
+  }
+  // ② USLT / TXXX：纯文本歌词（带 [mm:ss.xx] 时间轴）。
+  //    ★关键★ 直接复用外部 .lrc 用的同一个 parseLRC——它已加固：能切单独\r、\u2028、\u2029、NEL，
+  //    还能把“整首挤成一行”的压缩式歌词按时间轴强制断行。以前内嵌走的是自己那套只认 \r?\n 的简易切分，
+  //    遇到打标签工具写成单独\r或压成一行的内嵌歌词就切不开 → 表现就是“内嵌不换行、外部正常”。
+  let rawTxt = '';
+  if(id3.uslt && id3.uslt.trim()){
+    rawTxt = id3.uslt;
+  }else if(id3.txxxList && id3.txxxList.length){
+    const re2=/\[(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?\]/;
+    let best=null, bestScore=-1;
+    for(const t of id3.txxxList){
+      const v=(t.val||'').trim(); if(!v) continue;
+      const timedLines=(v.split(/\r\n|\r|\n/).filter(l=>re2.test(l))).length;
+      const descHit=/lyric|歌词|lrc/i.test(t.desc||'')?1:0;
+      const score=timedLines*10 + descHit;   // 带时间轴行越多越像歌词；描述命中加分
+      if(timedLines>0 && score>bestScore){ bestScore=score; best=v; }
+    }
+    rawTxt = best || '';
+  }
+  if(rawTxt.trim()){
+    const arr = parseLRC(rawTxt);
+    if(arr.length) return {lyrics:arr, note:''};
+    return {lyrics:[], note:'内嵌歌词是无时间轴的纯文本，无法跟唱（需要带 [mm:ss.xx] 时间轴）'};
+  }
+  return {lyrics:[], note:''};
+}
+
+const coverEl = document.getElementById('cover');
+function showCover(id3){
+  if(id3.picture){
+    const blob = new Blob([id3.picture], {type: id3.pictureMime || 'image/jpeg'});
+    coverEl.src = URL.createObjectURL(blob);
+    coverEl.style.display = 'block';
+    // 封面是异步加载的，出来后会改变顶部布局高度 → 歌词居中基准要重算
+    coverEl.onload = ()=> forceRecentre();
+  }else{
+    coverEl.style.display = 'none';
+  }
+}
+
+// 切歌/载歌词后布局会逐渐稳定（字体应用、封面撑开、竖排↔横排方向切换），
+// 在几个时间点多次重算居中，避免“要等下一句高亮才慢慢挪到中间”
+function scheduleRecentre(){
+  [0, 60, 200, 500, 1000].forEach(d=> setTimeout(forceRecentre, d));
+  requestAnimationFrame(()=>requestAnimationFrame(forceRecentre));
+}
+function loadAudioFile(f){
+  if(!f) return;
+  playSeq++;                       // 每一次切歌都让“进行中的读取回调”失效
+  const seq = playSeq;
+  const nameOnly = f.name.replace(/\.[^.]+$/,'');
+  curAudioFile = f; curAudioInfo = null;
+  lyrics = []; activeIdx = -1; render();   // 先清空上一首歌词，避免“切歌后还显示旧歌词”
+  coverEl.style.display='none';            // 封面同理，等新封面读出来再显示
+  showAudioInfo();
+  scheduleRecentre();
+  audio.src = URL.createObjectURL(f);
+  nowEl.textContent = '♪ ' + nameOnly;
+  nowEl.title = nameOnly;
+  audio.play();
+  plIndex = playlist.findIndex(t=>t.file===f);
+  renderPlaylist();
+
+  // 尝试读内嵌歌词 + 封面（MP3 的 ID3 / FLAC 的 Vorbis Comment；读不到就静默跳过）
+  const tryEmbedded = (file, isFLAC)=>{
+    const fr = new FileReader();
+    fr.onload = ()=>{
+      if(seq!==playSeq || curAudioFile!==file) return;   // 已切到别的歌，丢弃这次结果
+      let id3=null;
+      try{ id3 = isFLAC ? parseFLAC(fr.result) : parseID3(fr.result); }catch(_){}
+      // 音频技术信息（格式/采样率/声道，码率先用帧头值，duration 出来后再按 size/dur 精算）
+      try{ curAudioInfo = isFLAC ? parseFLACInfo(fr.result) : parseMP3Info(fr.result); }catch(_){ curAudioInfo=null; }
+      showAudioInfo();
+      if(!id3){ showCover({}); return; }
+      showCover(id3);
+      // 只在“用户没另外载歌词”时才用内嵌歌词
+      const {lyrics:emb, note} = embeddedToLyrics(id3);
+      if(emb.length){
+        if(!lyrics.length){
+          lyrics = emb; render();
+          scheduleRecentre();
+          lrcNameEl.textContent = '✓ 内嵌歌词';
+          showMsg('已读取内嵌歌词 ' + emb.length + ' 句' + (id3.picture?'，含封面':''));
+          setTimeout(()=>showMsg(''), 2500);
+        }
+      }else if(note){
+        showMsg(note); setTimeout(()=>showMsg(''), 3500);
+      }else if(id3.picture){
+        showMsg('已读取内嵌封面'); setTimeout(()=>showMsg(''), 2000);
+      }
+      // 标题/歌手补到“正在播放”（格式：标题 - 歌手）
+      const meta = fmtTitleArtist(id3.title, id3.artist);
+      if(meta){ nowEl.textContent = '♪ ' + meta; nowEl.title = meta;
+        if(plIndex>=0 && playlist[plIndex]){ playlist[plIndex].title = id3.title||''; playlist[plIndex].artist = id3.artist||''; renderPlaylist(); } }
+    };
+    // MP3 标签都在头 1MB 内；FLAC 封面可能稍靠后，给到 16MB 更稳（仍只读头，不会慢）
+    const headBytes = isFLAC ? 16*1024*1024 : 1024*1024;
+    fr.readAsArrayBuffer(file.slice(0, Math.min(headBytes, file.size)));
+  };
+  if(/\.mp3$/i.test(f.name)) tryEmbedded(f, false);
+  else if(/\.flac$/i.test(f.name)) tryEmbedded(f, true);
+}
+
+/* ============ 播放列表 ============ */
+const AUDIO_RE = /audio|mp3|wav|flac|m4a|ogg|aac|opus|ape/i;
+let playlist = [];      // [{file, name, url, title, dur}]
+let plIndex = -1;
+let plShuffle = false;
+let plRepeatOne = false;
+const knownLrc = {};    // 歌词基名 → 文本（同名自动配对）
+function lrcBase(n){ return n.replace(/\.(lrc|txt)$/i,''); }
+
+function fmtDur(s){
+  if(!isFinite(s) || s<=0) return '';
+  const m=Math.floor(s/60), ss=Math.floor(s%60);
+  return m+':'+ (ss<10?'0':'') + ss;
+}
+/* 把歌词文本套用到当前播放（不覆盖“内嵌歌词优先”逻辑由 caller 决定） */
+function applyLrcText(txt, label, seq){
+  if(seq!==undefined && seq!==playSeq) return false;     // 过期回调，不覆盖当前歌词
+  const arr = parseLRC(txt);
+  if(arr && arr.length){ lyrics=arr; activeIdx=-1; render();
+    lrcNameEl.textContent = label; return true;
+  }
+  return false;
+}
+
+/* ============ 自动读取“同目录同名 .lrc” ============
+   浏览器安全限制：网页不能凭路径去扫磁盘目录。
+   但用户一次「打开音频」多选、或整文件夹拖进来时，浏览器会给到所有入选文件（含 .lrc），
+   这时就能把同名歌词挑出来自动套上——效果就是“同目录同名 lrc 自动读取”。 */
+async function autoPairSiblingLrc(files, curFile){
+  const fs = [...(files||[])];
+  if(!fs.length) return;
+  const LR = /\.lrc$/i;
+  const lrcs = fs.filter(f=>LR.test(f.name));
+  if(!lrcs.length) return;
+  // 基名归一化：去扩展名、去首尾空格、全角冒号→半角，便于和歌曲名对齐
+  const norm = n => n.replace(/\.[^.]+$/,'').replace(/[:：]/g,':').trim().toLowerCase();
+  const byBase = {};
+  lrcs.forEach(f=>{ byBase[norm(f.name)] = f; });
+  let hit = 0, appliedCur = false;
+  const seq = playSeq;
+  for(const f of lrcs){
+    let txt='';
+    try{ txt = await readLrcSmartAsync(f); }catch(e){}
+    if(!txt) continue;
+    const arr = parseLRC(txt);
+    if(!arr || !arr.length) continue;
+    const base = lrcBase(f.name);
+    knownLrc[base] = txt;                 // 缓存，切歌时同名自动配对
+    knownLrc[norm(f.name)] = txt;          // 归一化键也存一份，宽松匹配
+    hit++;
+    // 正好是当前正在播的这首 → 立即套用（内嵌歌词仍优先，这里只填外部歌词）
+    if(curFile && norm(curFile.name)===norm(f.name)){
+      if(seq===playSeq && (!lyrics.length || !/内嵌歌词/.test(lrcNameEl.textContent||''))){
+        lyrics = arr; activeIdx=-1; render();
+        lrcNameEl.textContent = '✓ '+base+'.lrc';
+        appliedCur = true;
+      }
+    }
+  }
+  if(hit){
+    showMsg(appliedCur ? ('已自动读取同名歌词 '+hit+' 首') : ('已缓存同名歌词 '+hit+' 首，切到对应歌曲自动套用'));
+    setTimeout(()=>showMsg(''),2500);
+    renderPlaylist();
+  }
+}
+function readLrcSmartAsync(f){
+  return new Promise(resolve=>{
+    if(typeof readLrcSmart === 'function' && readLrcSmart.length===2){
+      readLrcSmart(f, txt=>resolve(txt||''));   // 沿用现有智能读取（含编码嗅探）
+    }else{
+      const r=new FileReader();
+      r.onload=()=>resolve(String(r.result||'')); r.onerror=()=>resolve('');
+      r.readAsText(f,'utf-8');
+    }
+  });
+}
+
+/* 添加一批音频到列表；autoPlayFirst：列表原先为空时自动播第一首 */
+function addTracks(fileList, opt={}){
+  const files = [...fileList].filter(f=>AUDIO_RE.test(f.type + ' ' + f.name));
+  if(!files.length) return 0;
+  const wasEmpty = playlist.length===0;
+  files.forEach(f=>{
+    if(playlist.some(t=>t.file===f)) return;   // 同一 File 对象去重
+    playlist.push({file:f, name:f.name, url:URL.createObjectURL(f), title:'', artist:'', dur:0});
+  });
+  renderPlaylist();
+  if(opt.play !== false && (wasEmpty || opt.forcePlay)){
+    playTrack(0);
+  }
+  // 同批文件里若夹带同名 .lrc（多选 / 整文件夹拖入）→ 自动读取并配对
+  autoPairSiblingLrc(files, curAudioFile);
+  return files.length;
+}
+
+/* 统一标题格式：标题 - 歌手（缺一就只显示有的那个，都没有则返回空串） */
+function fmtTitleArtist(title, artist){
+  const t=(title||'').trim(), a=(artist||'').trim();
+  if(t && a) return t + ' - ' + a;
+  return t || a || '';
+}
+/* 列表项/正在播放用的显示名：有元数据用「标题 - 歌手」，否则用文件名(去扩展名) */
+function trackLabel(t){
+  return fmtTitleArtist(t.title, t.artist) || (t.name||'').replace(/\.[^.]+$/,'');
+}
+
+function renderPlaylist(){
+  const listEl=document.getElementById('plList');
+  const cntEl=document.getElementById('plCount');
+  const badge=document.getElementById('plBadge');
+  cntEl.textContent = playlist.length + ' 首';
+  if(playlist.length){ badge.style.display='inline-block'; badge.textContent=playlist.length; }
+  else badge.style.display='none';
+  if(!playlist.length){
+    listEl.innerHTML='<div class="pl-empty">还没有歌曲<br>点「打开音频」或把文件拖进窗口</div>';
+    return;
+  }
+  listEl.innerHTML='';
+  playlist.forEach((t,i)=>{
+    const div=document.createElement('div');
+    div.className='pl-item'+(i===plIndex?' cur':'');
+    const idx=document.createElement('span'); idx.className='idx'; idx.textContent=(i===plIndex?'▶':(i+1));
+    const meta=document.createElement('span'); meta.className='meta';
+    const hasMeta = !!(t.title || t.artist);
+    const tt=document.createElement('span'); tt.className='t'; tt.textContent=trackLabel(t); tt.title=t.name;
+    const ss=document.createElement('span'); ss.className='s'; ss.textContent=(hasMeta?t.name+'  ·  ':'')+(t.dur?fmtDur(t.dur):'--:--');
+    meta.appendChild(tt); meta.appendChild(ss);
+    const del=document.createElement('button'); del.className='del'; del.textContent='×'; del.title='移除';
+    del.onclick=(e)=>{ e.stopPropagation(); removeTrack(i); };
+    div.appendChild(idx); div.appendChild(meta); div.appendChild(del);
+    div.onclick=()=>playTrack(i, true);
+    listEl.appendChild(div);
+  });
+  const cur=listEl.querySelector('.pl-item.cur');
+  if(cur && cur.scrollIntoView) cur.scrollIntoView({block:'nearest'});
+}
+
+function playTrack(i, userClick){
+  if(i<0 || i>=playlist.length) return;
+  plIndex=i;
+  const t=playlist[i];
+  // 同名 .lrc 自动配对（用户若已载歌词，不强行覆盖；内嵌歌词仍优先）
+  const hadExplicit = !!lrcNameEl.textContent && !/内嵌歌词/.test(lrcNameEl.textContent);
+  loadAudioFile(t.file);
+  if(knownLrc[lrcBase(t.name)] && !hadExplicit){
+    if(applyLrcText(knownLrc[lrcBase(t.name)], '✓ '+lrcBase(t.name)+'.lrc', seq))
+      showMsg('已自动配对同名歌词'); setTimeout(()=>showMsg(''),2000);
+  }
+  renderPlaylist();
+  if(userClick) document.getElementById('plPanel').classList.remove('open');
+}
+
+function playNext(){
+  if(!playlist.length) return;
+  if(plShuffle && playlist.length>1){
+    let n; do{ n=Math.floor(Math.random()*playlist.length); }while(n===plIndex);
+    playTrack(n); return;
+  }
+  playTrack(plIndex+1 < playlist.length ? plIndex+1 : 0);
+}
+function playPrev(){
+  if(!playlist.length) return;
+  // 任何时候按“上一首”都直接跳到上一首（不再区分播放时长）
+  playTrack(plIndex-1>=0 ? plIndex-1 : playlist.length-1);
+}
+function removeTrack(i){
+  if(i<0||i>=playlist.length) return;
+  URL.revokeObjectURL(playlist[i].url);
+  const wasCur = (i===plIndex);
+  playlist.splice(i,1);
+  if(wasCur){
+    if(playlist.length){ playTrack(Math.min(i, playlist.length-1)); }
+    else{ plIndex=-1; audio.pause(); audio.src=''; nowEl.textContent='未加载音频'; nowEl.title='';
+          coverEl.style.display='none'; lyrics=[]; activeIdx=-1; render();
+          lrcNameEl.textContent=''; showAudioInfo(); }
+  }else if(i<plIndex){ plIndex--; }
+  renderPlaylist();
+}
+function clearPlaylist(){
+  playlist.forEach(t=>URL.revokeObjectURL(t.url));
+  playlist=[]; plIndex=-1; renderPlaylist();
+  audio.pause(); audio.src='';
+  nowEl.textContent='未加载音频'; nowEl.title='';
+  coverEl.style.display='none'; lyrics=[]; activeIdx=-1; render();
+  lrcNameEl.textContent=''; showAudioInfo();
+}
+
+document.getElementById('openAudio').onclick = ()=>document.getElementById('fileAudio').click();
+document.getElementById('openLrc').onclick   = ()=>document.getElementById('fileLrc').click();
+document.getElementById('btnPlaylist').onclick = ()=>document.getElementById('plPanel').classList.toggle('open');
+document.getElementById('plClose').onclick = ()=>document.getElementById('plPanel').classList.remove('open');
+document.getElementById('plAdd').onclick = ()=>document.getElementById('fileAudio').click();
+document.getElementById('plClear').onclick = ()=>{ if(confirm('清空播放列表？（不会删除本地文件）')) clearPlaylist(); };
+document.getElementById('plShuffle').onchange = e=>{ plShuffle=e.target.checked; };
+document.getElementById('plRepeatOne').onchange = e=>{ plRepeatOne=e.target.checked; };
+document.getElementById('nextBtn').onclick = playNext;
+document.getElementById('prevBtn').onclick = playPrev;
+document.getElementById('fileAudio').onchange = e=>{ addTracks(e.target.files); e.target.value=''; };
+document.getElementById('fileLrc').onchange   = e=>loadLrcFiles(e.target.files);
+audio.addEventListener('ended', ()=>{
+  if(!playlist.length) return;
+  if(plRepeatOne){ audio.currentTime=0; audio.play(); return; }   // 单曲循环：重播本曲
+  playNext();
+});
+/* 拿到时长后回写列表显示 */
+audio.addEventListener('loadedmetadata', ()=>{
+  if(plIndex>=0 && playlist[plIndex]){ playlist[plIndex].dur=audio.duration; renderPlaylist(); }
+});
+
+/* 拖拽：把音频 / lrc 直接拖进窗口 */
+['dragenter','dragover'].forEach(ev=>document.addEventListener(ev, e=>{
+  e.preventDefault(); document.body.style.outline='3px dashed #ffcf4d';
+}));
+['dragleave','drop'].forEach(ev=>document.addEventListener(ev, e=>{
+  e.preventDefault(); document.body.style.outline='';
+}));
+document.addEventListener('drop', e=>{
+  const fs = [...(e.dataTransfer?.files||[])];
+  if(!fs.length) return;
+  const auds = fs.filter(f=>AUDIO_RE.test(f.type+' '+f.name));
+  const lr  = fs.filter(f=>/\.(lrc|txt)$/i.test(f.name));
+  if(auds.length){ addTracks(auds); }
+  if(lr.length) loadLrcFiles(lr);
+  else if(!auds.length && !lr.length) showMsg('拖进来的文件里没找到音频或 .lrc 歌词');
+});
+
+/* ============ 显示模式 ============ */
+const body = document.body;
+// 横排纯中文歌(整首无外文原文行)没有“原文”可显示：若当前选了「仅原文」则回退到「双语」，
+// 避免整屏空白。render 与手动切下拉框(onchange)都要调用，保证任何入口都不会留白。
+function applyModeFallback(){
+  if(document.body.dataset.purezh==='1'){
+    const hasForeign = lyrics.some((l,i)=>lineLang(i)==='foreign');
+    if(!hasForeign && document.body.dataset.mode==='mon'){
+      document.body.dataset.mode='both';
+      const sel=document.getElementById('modeSel'); if(sel) sel.value='both';
+    }
+  }
+}
+document.getElementById('modeSel').onchange = e=>{
+  body.dataset.mode=e.target.value;
+  // 当前是蒙古文歌时，把这次选择记成“蒙古文歌专用模式”，切走再切回不再被横排歌带偏
+  if(body.dataset.purezh==='0'){ modeForMongol=e.target.value; saveSettings(); }
+  // 横排歌：纯中文歌选「仅原文」无内容可显 → 回退双语（否则整屏空白）
+  applyModeFallback();
+  // 模式变化会隐藏/显示部分行，重新把当前句居中（用可见行算中心）
+  try{ syncTrackPad(); }catch(_){}
+  if(document.body.dataset.purezh==='1'){ const ai=activeIdx>=0?activeIdx:0; highlight(ai, true); }
+  else if(activeIdx>=0){ highlight(activeIdx, true); }
+};
+
+/* ============ 字号 ============ */
+const spin = document.getElementById('spin');
+// 横排(纯中文/外语)与竖排(蒙文)各自记忆字号，切换歌类时恢复各自的，避免切换时字号突跳
+// 默认：蒙古文竖排 26，其它非蒙古文横排 18
+let fsHoriz = 18, fsVert = 26;
+// 只把字号写到CSS变量和控件，不改记忆、不保存
+function applyFontSize(v){
+  root.style.setProperty('--font-size',v+'px');
+  spin.value=v;
+  const r=document.getElementById('fsRange'); if(r) r.value=v;
+  try{ paintFsRange(); }catch(_){}
+  syncFsLabel(v);
+}
+// 字号标签：横排(纯中文/外语)显示“外文/中文”，竖排(蒙文)显示“蒙古文”
+function syncFsLabel(v){
+  const t=document.getElementById('fsVal'); if(!t) return;
+  const horiz = document.body.dataset.purezh==='1';
+  t.textContent = (horiz?'外文/中文 ':'蒙古文 ') + v;
+}
+/* 设置面板随横/竖排切换：显示模式文案 + 原文颜色块(蒙古文↔外文)显隐 */
+function syncSettingsPanel(){
+  const horiz = document.body.dataset.purezh==='1';
+  // 显示模式下拉文案：竖排「仅蒙古文」/ 横排「仅外文」，双语、仅中文不变
+  const optMon=document.getElementById('optMon');
+  if(optMon) optMon.textContent = horiz ? '仅外文' : '仅蒙古文';
+  // 原文颜色块：竖排显示蒙古文颜色/高亮，横排显示外文颜色/高亮；中文颜色/高亮常驻
+  const monDisp = horiz ? 'none' : 'contents';
+  const forDisp = horiz ? 'contents' : 'none';
+  const set=(id,d)=>{ const el=document.getElementById(id); if(el) el.style.display=d; };
+  set('blkMonCol',monDisp); set('blkMonAct',monDisp);
+  set('blkForCol',forDisp); set('blkForAct',forDisp);
+}
+function setFs(v, remember){
+  v=Math.max(12,Math.min(72,v));
+  applyFontSize(v);
+  if(remember!==false){
+    // 记住到当前排版类型对应的字号（横排 purezh=1 / 竖排）
+    if(document.body.dataset.purezh==='1') fsHoriz=v; else fsVert=v;
+    saveSettings();
+  }
+  if(typeof remeasureMenk==='function') remeasureMenk();
+  // 纯中文横排：字号变化会改行高，重新把当前句居中
+  if(document.body.dataset.purezh==='1') highlight(activeIdx>=0?activeIdx:0, true);
+}
+spin.oninput = ()=>setFs(+spin.value);
+document.getElementById('fsPlus').onclick  = ()=>setFs(+spin.value+2);
+document.getElementById('fsMinus').onclick = ()=>setFs(+spin.value-2);
+
+/* 官网那条：Ctrl + 滚轮 */
+stage.addEventListener('wheel', e=>{
+  if(e.ctrlKey){ e.preventDefault(); setFs(+spin.value + (e.deltaY<0?2:-2)); }
+}, {passive:false});
+
+/* ============ 颜色 ============ */
+const bind = (id, cssVar)=>{
+  const el = document.getElementById(id);
+  el.oninput = ()=>root.style.setProperty(cssVar, el.value);
+};
+/* 手动设置某个颜色控件并即时生效 */
+function setColor(id, val){
+  const el = document.getElementById(id);
+  if(!el) return;
+  el.value = val;
+  el.dispatchEvent(new Event('input'));
+}
+
+/* 深色/浅色主题预设（切换时套用整套配色，用户后续仍可单独微调） */
+const THEMES = {
+  dark:  { cMon:'#ffffff', cZh:'#ffffff', cFor:'#dcdcdc', cAct:'#64ff28', cActZh:'#64ff28', cActFor:'#64ff28', cBg:'#1a1c20', cBgFs:'#1a1c20' },
+  light: { cMon:'#1f2226', cZh:'#1f2226', cFor:'#4c5159', cAct:'#0e7c3f', cActZh:'#0e7c3f', cActFor:'#0e7c3f', cBg:'#f5f6f8', cBgFs:'#ffffff' }
+};
+const themeSel = document.getElementById('themeSel');
+/* 系统深浅色偏好监听（themeMode==='system' 时实时跟随） */
+const mqlDark = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+let themeMode = 'dark';   // 'dark' | 'light' | 'system'
+function resolveThemeName(name){
+  if(name==='system') return (mqlDark && mqlDark.matches) ? 'dark' : 'light';
+  return (name==='light') ? 'light' : 'dark';
+}
+function applyTheme(name){
+  themeMode = name || 'dark';
+  const resolved = resolveThemeName(themeMode);      // system 时按系统偏好解析成 dark/light
+  const t = THEMES[resolved] || THEMES.dark;
+  Object.entries(t).forEach(([id,val])=> setColor(id, val));
+  document.body.setAttribute('data-theme', resolved);
+  if(themeSel) themeSel.value = themeMode;          // 下拉保留 system 选项，不写成解析后的值
+  saveSettings();
+}
+if(themeSel){
+  themeSel.onchange = ()=> applyTheme(themeSel.value);
+}
+/* 导航栏位置：顶部 / 底部 */
+const navSel = document.getElementById('navSel');
+function applyNav(pos){
+  pos = (pos==='bottom') ? 'bottom' : 'top';
+  document.body.setAttribute('data-navbar', pos);
+  if(navSel) navSel.value = pos;
+  moveCover(pos);
+  try{ if(typeof syncTrackPad==='function') syncTrackPad(); }catch(_){}
+}
+/* 封面归属：顶部模式浮在左上角(body 下)；底部模式嵌进工具栏 .barLeft 首位（暂停键/打开音频左侧）*/
+function moveCover(pos){
+  const cover = document.getElementById('cover');
+  if(!cover) return;
+  if(pos==='bottom'){
+    const bar = document.getElementById('bar');
+    const barLeft = bar ? bar.querySelector('.barLeft') : null;
+    // 把封面作为 #bar 的首个 flex 项插到 .barLeft 之前：排在两行按钮左侧、垂直居中
+    if(bar && cover.parentNode!==bar){ bar.insertBefore(cover, barLeft); }
+  }else{
+    if(cover.parentNode!==document.body){ document.body.appendChild(cover); }
+  }
+}
+if(navSel){
+  navSel.onchange = ()=>{ applyNav(navSel.value); saveSettings();
+    try{ if(typeof syncTrackPad==='function') syncTrackPad(); }catch(_){}
+    try{ if(typeof scheduleRecentre==='function') scheduleRecentre(); }catch(_){} };
+}
+/* 系统主题变化时：仅当当前为“系统默认”才实时跟随 */
+if(mqlDark){
+  const onSysChange = ()=>{ if(themeMode==='system') applyTheme('system'); };
+  if(mqlDark.addEventListener) mqlDark.addEventListener('change', onSysChange);
+  else if(mqlDark.addListener) mqlDark.addListener(onSysChange);
+}
+bind('cMon','--mon-font-color');
+bind('cZh','--zh-font-color');
+bind('cFor','--for-font-color');
+bind('cAct','--active-color');
+bind('cActZh','--zh-active-color');
+bind('cActFor','--for-active-color');
+bind('cBg','--bg');
+bind('cBgFs','--bg-fs');
+
+
+/* ============ 主题颜色（控件强调色：进度条/音量条/滑块/列表高亮等，不影响歌词） ============ */
+const ACCENT_DEFAULT = '#64ff28';
+function _hex2rgb(h){ h=(h||'').replace('#','').trim();
+  if(h.length===3) h=h.split('').map(c=>c+c).join('');
+  const n=parseInt(h,16)||0; return [(n>>16)&255,(n>>8)&255,n&255]; }
+function _rgb2hex(r,g,b){ return '#'+[r,g,b].map(v=>Math.max(0,Math.min(255,Math.round(v))).toString(16).padStart(2,'0')).join(''); }
+function _mix(hex,rgb2,w){ const a=_hex2rgb(hex); const r=a.map((v,i)=>v*(1-w)+rgb2[i]*w); return _rgb2hex(r[0],r[1],r[2]); }
+/* 亮度：用于决定文字用深色还是浅色，保证白底/黑底都看得清 */
+function _lum(hex){ const a=_hex2rgb(hex); return (0.299*a[0]+0.587*a[1]+0.114*a[2])/255; }
+function applyAccent(hex){
+  hex = hex || ACCENT_DEFAULT;
+  const dark = document.body.getAttribute('data-theme')!=='light';
+  const soft = dark ? _mix(hex,[0,0,0],0.78) : _mix(hex,[255,255,255],0.84);  /* 列表当前项底色 */
+  const line = dark ? _mix(hex,[0,0,0],0.45) : _mix(hex,[255,255,255],0.45);  /* 描边 */
+  const text = _lum(hex)>0.62 ? '#12320a' : hex;                              /* 序号文字（放在浅色accent-soft底上，要够深才看得清） */
+  const onAccent = _lum(hex)>0.6 ? '#12320a' : '#ffffff';                     /* 压在纯主题色实底上的文字（角标数字）：深色主题色配白字，浅色主题色配深字 */
+  const root=document.documentElement;
+  root.style.setProperty('--accent', hex);
+  root.style.setProperty('--accent-soft', soft);
+  root.style.setProperty('--accent-line', line);
+  root.style.setProperty('--accent-text', text);
+  root.style.setProperty('--accent-on', onAccent);
+  const inp=document.getElementById('cAccent'); if(inp) inp.title='当前：'+hex+'（点击更换，不影响歌词）';
+}
+const cAccent = document.getElementById('cAccent');
+if(cAccent){
+  cAccent.oninput  = ()=>{ applyAccent(cAccent.value); saveSettings(); };
+  cAccent.onchange = ()=>{ applyAccent(cAccent.value); saveSettings(); };
+}
+/* 主题切换时重新计算派生色（深浅底下的浅色调不同） */
+(function(){ const _t=applyTheme;
+  applyTheme = function(name){ const r=_t(name); try{ applyAccent(cAccent?cAccent.value:ACCENT_DEFAULT); }catch(_){} return r; };
+})();
+/* ============ 字体选择 ============ */
+const monFontSel = document.getElementById('monFont');
+const zhFontSel  = document.getElementById('zhFont');
+
+monFontSel.onchange = ()=>{ root.style.setProperty('--mon-font', monFontSel.value); saveSettings(); };
+zhFontSel.onchange  = ()=>{ root.style.setProperty('--zh-font',  zhFontSel.value);  saveSettings(); };
+
+/* ============ 全屏 ============ */
+function toggleFull(){
+  const fsEl = document.fullscreenElement || document.webkitFullscreenElement || document.mozFullScreenElement;
+  if(fsEl){
+    const exit = document.exitFullscreen || document.webkitExitFullscreen || document.mozCancelFullScreen;
+    if(exit) exit.call(document);
+  }else{
+    const el = document.body;
+    const enter = el.requestFullscreen || el.webkitRequestFullscreen || el.mozRequestFullScreen;
+    if(enter) enter.call(el);
+  }
+}
+document.getElementById('full').onclick = toggleFull;
+
+/* 全屏下 3 秒无鼠标动作 → 自动隐藏光标；一动即恢复并重新计时 */
+let cursorTimer = null;
+function armCursorHide(){
+  clearTimeout(cursorTimer);
+  body.classList.remove('hide-cursor');
+  if(document.fullscreenElement){
+    cursorTimer = setTimeout(()=>body.classList.add('hide-cursor'), 3000);
+  }
+}
+['mousemove','mousedown','mousewheel','wheel','keydown','touchstart'].forEach(ev=>{
+  document.addEventListener(ev, armCursorHide, {passive:true});
+});
+/* 进入/退出全屏时重置：进入后开始计时，退出立即恢复光标 */
+document.addEventListener('fullscreenchange', ()=>{
+  clearTimeout(cursorTimer);
+  body.classList.remove('hide-cursor');
+  if(document.fullscreenElement) cursorTimer = setTimeout(()=>body.classList.add('hide-cursor'), 3000);
+  // 进出全屏会改变 #stage 的 padding-top（全屏40px/非全屏0），需按新布局重新居中，
+  // 否则横排高亮行会与虚线错位。延迟几帧等全屏样式生效后再算。
+  scheduleRecentre();
+});
+
+/* ============ 设置保存 / 恢复（localStorage） ============ */
+const SET_KEY = 'mongol_lyric_web_settings';
+const SET_TABLE = [
+  ['cMon','--mon-font-color'],
+  ['cZh','--zh-font-color'],
+  ['cFor','--for-font-color'],
+  ['cAct','--active-color'],
+  ['cActZh','--zh-active-color'],
+  ['cActFor','--for-active-color'],
+  ['cBg','--bg'],
+  ['cBgFs','--bg-fs'],
+  ['cAccent',null],
+];
+/* 字体单独处理（值含引号，走专用字段） */
+const MON_FONT_DEFAULT = 'system-ui,"Mongolian Baiti","Menk Qagan Tig",serif';
+const ZH_FONT_DEFAULT  = 'system-ui,"Microsoft YaHei",sans-serif';
+/* 插件默认配色：白字 + 荧光绿(100,255,40) 高亮 */
+const DEFAULTS = { mode:'both', modeForMongol:'both', theme:'system', navbar:'top', fs:26, fsHoriz:18, fsVert:26,
+                   cMon:'#ffffff', cZh:'#ffffff', cFor:'#dcdcdc',
+                   cAct:'#64ff28', cActZh:'#64ff28', cActFor:'#64ff28', cBg:'#1a1c20', cBgFs:'#1a1c20', cAccent:'#64ff28',
+                   monFont:MON_FONT_DEFAULT, zhFont:ZH_FONT_DEFAULT };
+
+function applySettings(s){
+  if(!s) return;
+  if(s.mode){ body.dataset.mode=s.mode; document.getElementById('modeSel').value=s.mode; }
+  if(s.modeForMongol){ modeForMongol=s.modeForMongol; }
+  const tmode = s.theme || 'system';                 // 默认（含老配置无 theme）走系统默认
+  themeMode = tmode;
+  if(themeSel) themeSel.value = tmode;
+  document.body.setAttribute('data-theme', resolveThemeName(tmode)==='light' ? 'light' : 'dark');
+  applyNav(s.navbar || 'top');
+  // 字号：新设置分横/竖排记忆；旧设置只有 fs，迁移到两者
+  if(s.fsHoriz) fsHoriz=s.fsHoriz;
+  if(s.fsVert)  fsVert=s.fsVert;
+  if(s.fs && !s.fsHoriz && !s.fsVert){ fsHoriz=s.fs; fsVert=s.fs; }
+  applyFontSize(document.body.dataset.purezh==='1' ? fsHoriz : fsVert);
+  // 字号标签：横排显示“外文/中文”，竖排显示“蒙古文”
+  (function(){
+    const t=document.getElementById('fsVal'); if(!t) return;
+    t.textContent = (document.body.dataset.purezh==='1' ? '外文/中文 ' : '蒙古文 ') + (+spin.value);
+  })();
+  /* 字体：下拉里能匹配到就选，匹配不到（自定义值）也直接套用 */
+  /* 兼容旧设置：以前误存的 "Menk Xxx StdEx Tig" 在 CSS 里无效，自动去掉 StdEx 纠成真实族名 */
+  if(s.monFont) s.monFont = s.monFont.replace(/StdEx\s*Tig/g,'Tig').replace(/\s+Tig/g,' Tig');
+  if(s.monFont){ root.style.setProperty('--mon-font', s.monFont);
+                 const o=[...monFontSel.options].find(o=>o.value===s.monFont);
+                 monFontSel.value = o ? s.monFont : ''; }
+  if(s.zhFont){ root.style.setProperty('--zh-font', s.zhFont);
+                const o=[...zhFontSel.options].find(o=>o.value===s.zhFont);
+                zhFontSel.value = o ? s.zhFont : ''; }
+  SET_TABLE.forEach(([id,css])=>{
+    if(!s[id]) return;
+    const el=document.getElementById(id);
+    if(el) el.value=s[id];
+    if(css) root.style.setProperty(css, s[id]);
+  });
+  applyAccent(s.cAccent || ACCENT_DEFAULT);
+  syncPlBadge();
+}
+function readSettings(){
+  const s = { mode: body.dataset.mode, modeForMongol, theme: (themeSel?themeSel.value:'system'), navbar: (navSel?navSel.value:'top'), fs: +spin.value, fsHoriz, fsVert };
+  SET_TABLE.forEach(([id])=>{ s[id]=document.getElementById(id).value; });
+  s.monFont = monFontSel.value;
+  s.zhFont  = zhFontSel.value;
+  return s;
+}
+function saveSettings(){
+  try{ localStorage.setItem(SET_KEY, JSON.stringify(readSettings())); }catch(_){}
+}
+function loadSettings(){
+  let s=null;
+  try{ s = JSON.parse(localStorage.getItem(SET_KEY)||'null'); }catch(_){}
+  if(s){ applySettings(s); return; }
+  /* 首次打开（无任何历史设置）：主题=系统默认，按系统实际深浅取配套整套配色，
+     避免“面板已变浅色、背景底色却仍是深色”的半白半黑割裂（与重置逻辑一致） */
+  const d = Object.assign({}, DEFAULTS);
+  const resolved = resolveThemeName(DEFAULTS.theme);
+  const preset = THEMES[resolved] || THEMES.dark;
+  Object.assign(d, preset);
+  d.theme = DEFAULTS.theme;
+  applySettings(d);
+}
+function resetSettings(){
+  try{ localStorage.removeItem(SET_KEY); }catch(_){}
+  /* 重置后主题=系统默认：按系统实际深浅取配套的整套配色（背景/歌词文字/高亮），
+     避免“面板已变浅色、背景底色却仍是深色”的半白半黑割裂 */
+  const d = Object.assign({}, DEFAULTS);
+  const resolved = resolveThemeName(DEFAULTS.theme);      // system → 按系统偏好解析成 dark/light
+  const preset = THEMES[resolved] || THEMES.dark;
+  Object.assign(d, preset);                               // 用配套配色覆盖写死的默认背景/文字
+  d.theme = DEFAULTS.theme;                               // 保留“系统默认”
+  applySettings(d);
+  saveSettings();
+  /* 重置后播放列表按钮去掉高亮描边，并blur避免焦点框 */
+  const _b=document.getElementById('btnPlaylist'); if(_b){_b.setAttribute('data-cur','0'); _b.blur();}
+  const _r=document.getElementById('btnReset'); if(_r) _r.blur();
+}
+
+/* 播放列表按钮：有歌曲/正在播放时，用主题色描边呼应 */
+function syncPlBadge(){
+  const b=document.getElementById('btnPlaylist'); if(!b) return;
+  const n=(typeof playlist!=='undefined'&&playlist)?playlist.length:0;
+  const playing=(typeof audio!=='undefined'&&audio&&!audio.paused);
+  b.setAttribute('data-cur', (n>0||playing)?'1':'0');
+}
+/* 面板开合 */
+const setPanel = document.getElementById('setPanel');
+document.getElementById('btnSettings').onclick = ()=> setPanel.classList.toggle('open');
+const setClose = document.getElementById('setClose');
+if(setClose) setClose.onclick = ()=> setPanel.classList.remove('open');
+document.getElementById('btnReset').onclick = ()=>{
+  if(confirm('确定把所有设置恢复为默认值吗？')) resetSettings();
+};
+/* 点击面板外部关闭 */
+document.addEventListener('click', e=>{
+  if(!setPanel.classList.contains('open')) return;
+  if(setPanel.contains(e.target) || e.target.id==='btnSettings') return;
+  setPanel.classList.remove('open');
+});
+/* 任何设置改动后自动保存 + 同步控件 */
+['modeSel','spin','fsRange','cMon','cZh','cFor','cAct','cActZh','cActFor','cBg','cBgFs'].forEach(id=>{
+  const el=document.getElementById(id);
+  if(!el) return;
+  const h=()=>{
+    if(id==='spin'){ const v=+spin.value; document.getElementById('fsRange').value=v;
+                     const _f=document.getElementById('fsVal'); if(_f) _f.textContent=v; }
+    if(id==='fsRange'){ spin.value=fsRange.value;
+                        const _f=document.getElementById('fsVal'); if(_f) _f.textContent=fsRange.value; setFs(+fsRange.value); }
+    paintFsRange();
+    saveSettings();
+  };
+  el.addEventListener('input', h);
+  el.addEventListener('change', h);
+});
+/* 字号滑条：左段主题绿、右段浅灰，跟随 value 更新渐变百分比 */
+function paintFsRange(){
+  const r=document.getElementById('fsRange'); if(!r) return;
+  const min=+r.min||12, max=+r.max||72, v=+r.value||26;
+  const p=Math.max(0,Math.min(100,(v-min)/(max-min)*100));
+  r.style.setProperty('--p', p+'%');
+}
+loadSettings();
+paintFsRange();
+try{ syncPlBadge(); }catch(_){}
+syncSettingsPanel();
+const _f0=document.getElementById('fsVal'); if(_f0) _f0.textContent = spin.value;
+document.getElementById('fsRange').value = spin.value;
+
+/* 初始 */
+render();
+
+/* 窗口尺寸变化时，把当前句重新居中 */
+let _rz;
+window.addEventListener('resize', ()=>{
+  clearTimeout(_rz);
+  try{ syncTrackPad(); }catch(_){}
+  _rz = setTimeout(()=>{ if(activeIdx>=0) highlight(activeIdx, true); }, 120);
+});
+window.addEventListener('fullscreenchange', ()=>{ try{ syncTrackPad(); }catch(_){} });
+window.addEventListener('webkitfullscreenchange', ()=>{ try{ syncTrackPad(); scheduleRecentre(); }catch(_){} });
+document.addEventListener('webkitfullscreenchange', ()=>{ try{ syncTrackPad(); }catch(_){} });
+</script>
+</body>
+</html>
